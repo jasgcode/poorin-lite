@@ -12,6 +12,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.33",
+    "hypothesis-crosshair>=0.0.33",
     "pytest>=8.3.2",
     "pytest-timeout",
     "ruff==0.14.3",

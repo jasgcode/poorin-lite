@@ -11,7 +11,6 @@ type is a choice base, and hands the result to ``draccus.decode``. Evaluating a 
 own recipe this way.
 """
 
-import inspect
 import types
 import typing
 from datetime import timedelta
@@ -20,7 +19,7 @@ from typing import Any, TypeVar
 import draccus
 from draccus.choice_types import CHOICE_TYPE_KEY, ChoiceRegistryBase
 
-from repro.execution.fingerprint import CLASS_KEY, class_label
+from repro.execution.fingerprint import CLASS_KEY, class_label, field_types
 
 T = TypeVar("T")
 
@@ -40,21 +39,6 @@ def _encode_timedelta(value: timedelta) -> dict[str, int]:
 # (whose overrides decode through this module) need one.
 draccus.decode.register(timedelta, _decode_timedelta)
 draccus.encode.register(timedelta, _encode_timedelta)
-
-
-def field_types(cls: type) -> dict[str, Any]:
-    """The evaluated annotation of each field of ``cls`` and its bases.
-
-    ``typing.get_type_hints`` returns nothing for a class marked ``@no_type_check``, as grug's launch
-    config is (so the tests' beartype hook accepts the placeholders a fingerprint puts in its fields).
-    Decoding still needs the annotations, so this reads each class's own. Only an annotation written
-    whole as a string is evaluated: ``Annotated`` is not unwrapped, and a string forward reference
-    nested inside a generic (``list["Foo"]``) is not resolved.
-    """
-    found: dict[str, Any] = {}
-    for base in reversed(cls.__mro__):
-        found.update(inspect.get_annotations(base, eval_str=True))
-    return found
 
 
 def decode_recorded(cls: type[T], value: Any) -> T:

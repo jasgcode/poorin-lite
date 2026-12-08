@@ -15,6 +15,9 @@ config fingerprint differently between processes. :func:`register_fingerprint` t
 canonical form for an identity-bearing custom type. A dataclass encodes as its fields plus a
 ``__class__`` key, so two configs that differ only in class fingerprint differently.
 
+Numbers are encoded by value, so equal configs fingerprint the same: an int in a field declared
+``float`` encodes as a float (``1`` as ``1.0``), and ``-0.0`` encodes as ``0.0``.
+
 The encoder knows dataclasses, enums, timedeltas, paths, sets, classes, and draccus choice types.
 A project that fingerprints arrays or tensors registers an encoder for them with
 :func:`register_fingerprint`.
@@ -25,6 +28,8 @@ import functools
 import hashlib
 import inspect
 import json
+import types
+import typing
 from collections.abc import Callable
 from datetime import timedelta
 from enum import Enum
@@ -61,11 +66,65 @@ def class_label(cls: type) -> str:
     return cls.__qualname__
 
 
+def field_types(cls: type) -> dict[str, Any]:
+    """The evaluated annotation of each field of ``cls`` and its bases.
+
+    ``typing.get_type_hints`` returns nothing for a class marked ``@no_type_check``, as grug's launch
+    config is (so the tests' beartype hook accepts the placeholders a fingerprint puts in its fields).
+    Decoding still needs the annotations, so this reads each class's own. Only an annotation written
+    whole as a string is evaluated: ``Annotated`` is not unwrapped, and a string forward reference
+    nested inside a generic (``list["Foo"]``) is not resolved.
+    """
+    found: dict[str, Any] = {}
+    for base in reversed(cls.__mro__):
+        found.update(inspect.get_annotations(base, eval_str=True))
+    return found
+
+
 def _registered_encoder(tp: type) -> Callable[[Any], object] | None:
     for klass in tp.__mro__:
         if klass in _REGISTRY:
             return _REGISTRY[klass]
     return None
+
+
+def _declares_float(tp: Any) -> bool:
+    """Whether a value of declared type ``tp`` is a float: ``float``, or a union with ``float`` and no ``int``."""
+    if tp is float:
+        return True
+    if typing.get_origin(tp) in (typing.Union, types.UnionType):
+        arms = typing.get_args(tp)
+        return float in arms and int not in arms
+    return False
+
+
+def _element_type(tp: Any, index: int) -> Any:
+    """The declared type of item ``index`` of a sequence of declared type ``tp``."""
+    if typing.get_origin(tp) in (typing.Union, types.UnionType):
+        arms = [arm for arm in typing.get_args(tp) if arm is not type(None)]
+        tp = arms[0] if len(arms) == 1 else Any
+    args = typing.get_args(tp)
+    if not args:
+        return Any
+    if len(args) == 2 and args[1] is Ellipsis:
+        return args[0]
+    return args[index] if index < len(args) else Any
+
+
+def _canonical_number(tp: Any, value: Any) -> Any:
+    """``value`` with each number in the one form its equal values share, read against declared type ``tp``."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return value + 0.0  # folds -0.0 into 0.0
+    if isinstance(value, int) and _declares_float(tp):
+        return float(value)
+    if isinstance(value, list | tuple):
+        return [_canonical_number(_element_type(tp, i), item) for i, item in enumerate(value)]
+    if isinstance(value, dict):
+        item_type = _element_type(tp, 1)
+        return {key: _canonical_number(item_type, item) for key, item in value.items()}
+    return value
 
 
 def _unfingerprintable(o: object, why: str) -> str:
@@ -86,7 +145,11 @@ class _FingerprintEncoder(json.JSONEncoder):
     def default(self, o):
         if dataclasses.is_dataclass(o) and not isinstance(o, type):
             # Shallow, so each nested dataclass reaches this method and records its own class.
-            return {CLASS_KEY: class_label(type(o)), **{f.name: getattr(o, f.name) for f in dataclasses.fields(o)}}
+            hints = field_types(type(o))
+            fields = {
+                f.name: _canonical_number(hints.get(f.name, Any), getattr(o, f.name)) for f in dataclasses.fields(o)
+            }
+            return {CLASS_KEY: class_label(type(o)), **fields}
         if isinstance(o, Enum):
             return o.value
         if isinstance(o, timedelta):

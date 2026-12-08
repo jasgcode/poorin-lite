@@ -14,5 +14,7 @@ None.
 | 2026-12-08 | decision | [0003](decisions/0003-readable-run-names.md) | Dev runs are named by date and daily count, overrides by their values, and no hash is printed |
 | 2026-12-08 | decision | [0004](decisions/0004-shared-artifact-store-across-worktrees.md) | Every worktree of a repository shares the main checkout's artifacts/ and records its worktree |
 | 2026-12-08 | decision | [0005](decisions/0005-static-html-graph-dashboard.md) | The dashboard is one static HTML page drawing every output as a directed graph, rewritten after each run |
+| 2026-12-08 | decision | [0006](decisions/0006-hypothesis-and-crosshair-check-properties.md) | Hypothesis property tests guard the fingerprint; a crosshair profile runs them under a solver |
+| 2026-12-08 | decision | [0007](decisions/0007-equal-configs-share-a-fingerprint.md) | The encoder writes numbers by value, so 1 and 1.0 in a float field (or 0.0 and -0.0) share a fingerprint |
 | 2026-12-08 | design | [readable-runs-design](designs/2026-12-08-readable-runs-design.md) | Readable run names, artifact storage shared across worktrees, and a static HTML dashboard |
 | 2026-12-08 | design | [readable-runs-plan](designs/2026-12-08-readable-runs-plan.md) | Implementation plan for readable run names, the shared worktree store, and the graph dashboard |
