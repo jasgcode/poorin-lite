@@ -1,6 +1,6 @@
 # poorin-lite
 
-A research template carrying the reproducibility and experiment-tracking layer of Poorin (a
+Johnalberts more minimal research template carrying the reproducibility and experiment-tracking layer of Poorin (a
 fork of Marin): artifacts addressed by `name@version`, recipe fingerprints, recorded provenance,
 dev and calendar versions, an experiment launcher, run references, and an evaluation contract.
 Copy it to start a project; the copy is yours.
