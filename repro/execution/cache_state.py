@@ -101,11 +101,12 @@ def graph_states(handles: Iterable[Handle]) -> list[HandleState]:
     for handle in handles:
         payload = handle.fingerprint_payload()
         fingerprint = fingerprint_hash(payload)
-        seen = first.setdefault(handle.label, (handle, payload, fingerprint))[2]
+        _, seen_payload, seen = first.setdefault(handle.label, (handle, payload, fingerprint))
         if seen != fingerprint:
             raise FingerprintMismatchError(
-                f"{handle.label} is built from two recipes in this graph, {seen} and {fingerprint}. "
-                "Give each recipe its own name or version."
+                f"{handle.label} is built from two recipes in this graph.{describe_drift(seen_payload, payload)}\n"
+                "Their names read alike: change how one value is spelled, or launch them separately "
+                "(each dev launch gets its own version)."
             )
     return [_handle_state(*entry) for entry in first.values()]
 

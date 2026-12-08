@@ -2,14 +2,15 @@
 
 `repro` builds an experiment as a graph of versioned artifacts on the local filesystem. Each
 artifact has an explicit address, `name@version`, and an output directory
-`{prefix}/{name}/{version}`, where the prefix is `$REPRO_PREFIX` (default `./artifacts`). An
+`{prefix}/{name}/{version}`, where the prefix is `$REPRO_PREFIX` (default `artifacts/` in the main checkout, shared by every
+linked worktree). An
 artifact's recipe is the config its step builds; the fingerprint is a hash of the recipe. Beside
 every output `repro` writes a record: the recipe, its fingerprint, the dependencies, and the commit
 of the code (or a snapshot commit of uncommitted changes). A finished calendar-versioned output is
 served from cache. A changed recipe under an existing output is refused. A `dev` version gets a
 fresh directory on each launch.
 
-The project's own code lives in `src/` and `experiments/` and imports `repro`; `repro` never
+The project's own code lives in `project/` and `experiments/` and imports `repro`; `repro` never
 imports it. The project's [README](../README.md) shows the commands. This file describes the
 design and the API.
 
@@ -17,7 +18,9 @@ design and the API.
 
 | Module | Holds |
 |---|---|
-| [`settings.py`](settings.py) | the prefix (`REPRO_PREFIX`, default `./artifacts`, made absolute) and the snapshot ref names |
+| [`settings.py`](settings.py) | the prefix (`REPRO_PREFIX`, default the main checkout's `artifacts/`, made absolute) and the snapshot ref names |
+| [`git.py`](git.py) | `read_git`, `run_git`, and `main_checkout` (the checkout a linked worktree belongs to) |
+| [`dashboard.py`](dashboard.py) | the dashboard: every output as a directed graph in `{prefix}/dashboard.html` |
 | [`provenance.py`](provenance.py) | the commit, branch, dirty files, and command line of a build; snapshot commits |
 | [`docs.py`](docs.py) | the project docs' headers and the generated `docs/index.md` |
 | [`accelerator.py`](accelerator.py) | `exclusive_accelerator`, one training or evaluation at a time per process |
@@ -33,6 +36,7 @@ design and the API.
 | [`experiment/cli.py`](experiment/cli.py) | `build_options`, the launcher's Click options |
 | [`experiment/overrides.py`](experiment/overrides.py) | `Overrides`: `--set` and `--sweep` applied to a config |
 | [`experiment/code_check.py`](experiment/code_check.py) | whether `--run` may build from the working tree |
+| [`experiment/dev_versions.py`](experiment/dev_versions.py) | dated dev versions (`2026-10-17-2-dev`) and their claims |
 | [`experiment/namespacing.py`](experiment/namespacing.py) | `user_namespaced_name`: `users/<you>/` for dev outputs |
 | [`experiment/run_refs.py`](experiment/run_refs.py) | `collect_runs` and the `NAME@REF` short forms |
 | [`experiment/runs.py`](experiment/runs.py) | the `runs list`, `runs show`, and `runs migrate` commands |
@@ -76,14 +80,15 @@ from the toy pipeline stores this `fingerprint_payload`:
 
 ```json
 {"__class__": "TrainConfig", "checkpoint_every": 50,
- "data": "users/johnnyas/toy/data@20261017-122505-0bb1-dev", "log_every": "<log_every>",
+ "data": "users/johnnyas/toy-regression/data@2026-10-17-dev", "log_every": "<log_every>",
  "lr": 0.05, "model": {"__class__": "LinearModel", "init_bias": 0.0, "init_weight": 0.0},
  "output_path": "<output_path>", "seed": 0, "steps": 200}
 ```
 
 This string is `canonical_json(config)`. The fingerprint is the first 8 hex characters of its
 MD5. It is independent of the
-prefix, so moving `REPRO_PREFIX` does not change it.
+prefix, so moving `REPRO_PREFIX` does not change it. It is internal: records keep it for the drift
+check, and nothing printed shows it. A drift message lists the changed config values instead.
 
 `canonical_json` encodes dataclasses (with a `__class__` key), enums, timedeltas, paths, sets,
 classes, draccus choice types, and JSON scalars and containers. Any other type raises `TypeError`,
@@ -106,12 +111,16 @@ among the inputs becomes a dependency.
 | Version | Example | Behavior |
 |---|---|---|
 | calendar | `2026.10.17`, `2026.10.17.2` | built once, then served from cache; refuses uncommitted code |
-| dev | `dev`, `probe-dev` | stamped per launch, so each launch gets a new directory; `--resume` builds the same one again |
+| dev | `dev`, `probe-dev` | dated per launch, so each launch gets a new directory; `--resume` builds the same one again |
 | pinned | any version with `override_path` | points at existing data; never built, never checked |
 
-The launcher turns `dev` into `20261017-122505-0bb1-dev` and `probe-dev` into
-`probe-20261017-122505-0bb1-dev`. The 4-hex token (`0bb1`) names the run in `--resume 0bb1` and in
-run references. Resuming reuses the version, so the same directory is built again and a
+The launcher turns `dev` into the launch's date, `2026-10-17-dev`, and the same user's later dev
+launches that day into `2026-10-17-2-dev`, `2026-10-17-3-dev`; `probe-dev` counts on its own,
+`probe-2026-10-17-dev`. A launch that builds claims its version with an atomic `mkdir` under
+`{prefix}/.claims/<you>/`, so two launches never share one; a plan shows the next free version
+without claiming it (`experiment/dev_versions.py`). Every artifact of one launch shares the
+version, and the version without `-dev` (`2026-10-17-2`) names the run in `--resume` and in run
+references. Resuming reuses the version, so the same directory is built again and a
 checkpointer in the step can continue from its last checkpoint.
 
 `user_namespaced_name(name, version)` returns `users/<you>/{name}` for a dev version, so two people
@@ -124,7 +133,7 @@ build of its input. `ArtifactStep.__post_init__` raises `ValueError` for that gr
 ### Deferred versions
 
 A builder that calls `resolve_version(NAME, None)`, where `NAME` is the artifact's base name
-(`toy/train`), takes its version from the ambient `VersionCodex`, which `build_context(codex)` installs. `build_options` installs one from
+(`toy-regression/train`), takes its version from the ambient `VersionCodex`, which `build_context(codex)` installs. `build_options` installs one from
 `--version` (the default for every artifact) and `--version-of NAME=VERSION` (one artifact). With
 no explicit version and no active context, `resolve_version` raises. The context is active only
 while the function decorated with `build_options` runs, so build the whole handle graph inside it.
@@ -220,8 +229,8 @@ handle, a list, or a mapping). It adds:
 
 | Option | Effect |
 |---|---|
-| `--version V` | default version for deferred builders; `dev` or `<label>-dev` is stamped per launch |
-| `--resume V` | continue a dev run by its full version or its 4-hex token |
+| `--version V` | default version for deferred builders; `dev` or `<label>-dev` is dated per launch |
+| `--resume V` | continue a dev run by its version, its short form (`2026-10-17-2`), `latest`, or a label |
 | `--version-of NAME=V` | the version of one artifact; repeatable |
 | `--set PATH=VALUE` | override one config field by dotted path; `VALUE` is YAML; repeatable |
 | `--sweep PATH=[V1, ...]` | one trial per value; several sweeps form a grid |
@@ -241,11 +250,14 @@ called once per trial with `overrides: Overrides`. The experiment applies it ins
 def build_config(ctx: StepContext) -> TrainConfig:   # nested in the experiment function
     return overrides.apply(ctx, TrainConfig(output_path=ctx.output_path, lr=0.05, ...))
 
-ArtifactStep(name=user_namespaced_name(overrides.named("toy/train"), version), ...)
+ArtifactStep(name=user_namespaced_name(overrides.named("toy-regression/train"), version), ...)
 ```
 
-`overrides.named("toy/train")` names the trial: `toy/train/lr=0.1` when every value is short and
-plain, else `toy/train/set-<digest>`. Each value is decoded by draccus against the field's
+`overrides.named("toy-regression/train")` names the trial in words: `toy-regression/train/lr=0.1`,
+and `optimizer=type-muon` for `optimizer={type: muon}`. A value keeps letters, digits, and `_.+-`,
+with any other run of characters made one `-`, and is cut to 40 characters; past 100 characters
+the name keeps whole overrides and ends `,+N-more`. Two trials whose values read alike share a
+name, and the recipe check refuses them rather than let one reuse the other's output. Each value is decoded by draccus against the field's
 annotated type, so unions and draccus choice registries (`optimizer={type: muon}`) work. A path
 that names no field raises `OverrideError` and suggests close field names. A path that reaches a
 value pulled from the context, such as `output_path`, is refused. If the experiment never applies
@@ -262,9 +274,9 @@ changes how the run executes (device, logging, workers) as a runtime arg.
 | `REF` | Names |
 |---|---|
 | a full version | that version |
-| a 4-hex token (`0bb1`) | the dev run whose version carries it |
-| `latest` | the newest dev run of `NAME` |
-| any other label (`probe`) | the newest `probe-<stamp>-<token>-dev` run |
+| a dev version without `-dev` (`2026-10-17-2`) | that dev version |
+| `latest` | the newest dev run of `NAME`, by date then count |
+| any other label (`probe`) | the newest `probe-<date>[-<count>]-dev` run |
 
 `NAME` matches with or without the `users/<you>/` namespace. References are resolved once, on the
 command line. Records and fingerprints hold only full versions.
@@ -279,7 +291,7 @@ uv run python -m repro.experiment.runs migrate NAME@REF --to MODULE.CLASS [--dro
 code. `list --experiment SLUG` keeps the finished runs launched with `--experiment SLUG`. `migrate` rewrites one record: it sets `result_type` to `--to` and removes the config fields
 named by `--drop`. It accepts a run whose recorded type offers no suites (see Evaluation) or no
 longer imports (for
-example after renaming `src/project`). It refuses to switch a run between two types that both
+example after renaming `project/`). It refuses to switch a run between two types that both
 offer suites.
 
 ## Evaluation
@@ -308,7 +320,7 @@ A run's permanent checkpoints are the directories `checkpoints/step-N/` in its o
 `checkpoint_path(run, step)` returns one.
 
 ```bash
-uv run python -m repro.evaluation.evaluate toy/train@0bb1 --suite heldout_mse --steps all --version dev --run
+uv run python -m repro.evaluation.evaluate toy-regression/train@2026-10-17 --suite heldout_mse --steps all --version dev --run
 ```
 
 Each run, step, and suite becomes one artifact named

@@ -128,12 +128,13 @@ Watch for and eliminate these patterns in generated code:
 ## Code Reuse
 
 Before writing any utility function, helper, or data structure, search `repro/` and
-`src/project/`, then `pyproject.toml` for available third-party packages. If a suitable
+`project/`, then `pyproject.toml` for available third-party packages. If a suitable
 implementation exists, use it. Do not create parallel implementations.
 
-`repro/` must not import from `src/` or `experiments/`; project code imports `repro`, never the
-other way. `tach.toml` declares these boundaries and `tests/test_boundaries.py` enforces them; add a
-`[[modules]]` entry there when you add a top-level package.
+`repro/` must not import from `project/` or `experiments/`; project code imports `repro`, never the
+other way, and only the names `tach.toml` lists under `[[interfaces]]`. `tests/test_boundaries.py`
+enforces both; add a `[[modules]]` entry there when you add a top-level package, and widen the
+interface in the same commit as the code that first needs a new `repro` name.
 
 ## Testing
 

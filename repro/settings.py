@@ -1,6 +1,9 @@
 """The settings a project changes when it starts from this template, in one place."""
 
 import os
+from pathlib import Path
+
+from repro.git import main_checkout
 
 PREFIX_ENV = "REPRO_PREFIX"
 DEFAULT_PREFIX = "artifacts"
@@ -14,5 +17,10 @@ SNAPSHOT_AUTHOR_EMAIL = "snapshot@repro.invalid"
 
 
 def prefix() -> str:
-    """The directory every artifact lives under: ``$REPRO_PREFIX``, else ``./artifacts``, made absolute."""
-    return os.path.abspath(os.environ.get(PREFIX_ENV, DEFAULT_PREFIX))
+    """The directory every artifact lives under, made absolute: ``$REPRO_PREFIX``, else ``artifacts/``
+    in the main checkout of the repository the process runs in (shared by its linked worktrees), else
+    ``./artifacts`` outside Git."""
+    if PREFIX_ENV in os.environ:
+        return os.path.abspath(os.environ[PREFIX_ENV])
+    checkout = main_checkout(Path.cwd())
+    return str(checkout / DEFAULT_PREFIX) if checkout is not None else os.path.abspath(DEFAULT_PREFIX)

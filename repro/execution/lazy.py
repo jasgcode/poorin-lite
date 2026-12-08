@@ -319,10 +319,7 @@ def _refuse_drift(states: list[HandleState], accept_drift: Collection[str]) -> N
     refused = [s for s in drifted if s.handle.name not in accept_drift]
     if refused:
         raise FingerprintMismatchError(
-            "\n\n".join(
-                drift_message(s.handle.name, s.handle.version, s.recorded_fingerprint or "", s.fingerprint, s.change)
-                for s in refused
-            )
+            "\n\n".join(drift_message(s.handle.name, s.handle.version, s.change) for s in refused)
         )
     for state in drifted:
         accept_recipe(state.handle.path(), state.fingerprint, state.payload)

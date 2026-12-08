@@ -13,7 +13,7 @@ import dataclasses
 import os
 import re
 import subprocess
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -22,7 +22,8 @@ from click.testing import CliRunner
 from repro.execution.artifact import Artifact, read_record
 from repro.execution.build_context import resolve_version
 from repro.execution.lazy import OUT, ArtifactStep, apply
-from repro.experiment.cli import experiment_main, run_version
+from repro.experiment import cli
+from repro.experiment.cli import experiment_main
 from repro.experiment.overrides import Overrides
 from tests.choice_configs import AdamConfig, OptimizerConfig
 
@@ -100,11 +101,33 @@ def _write_marker(out):
         f.write("built")
 
 
-def test_run_version_gives_mutable_versions_a_unique_suffix_and_keeps_calendar_versions():
-    now = datetime(2026, 10, 5, 9, 15, 0)
-    assert run_version("dev", now=now, token="a1b2") == "20261005-091500-a1b2-dev"
-    assert run_version("probe-dev", now=now, token="a1b2") == "probe-20261005-091500-a1b2-dev"
-    assert run_version("2026.07.16", now=now, token="a1b2") == "2026.07.16"
+@pytest.fixture
+def today(monkeypatch):
+    monkeypatch.setattr(cli, "_today", lambda: date(2026, 12, 8))
+
+
+def test_a_plan_shows_the_next_free_version_without_claiming_it(runner, today, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    first = runner.invoke(experiment_main(_build_two), ["--version", "dev"])
+    second = runner.invoke(experiment_main(_build_two), ["--version", "dev"])
+    assert first.exit_code == 0, first.output
+    assert "Run version: 2026-12-08-dev (the next free one; --run claims it)" in first.output
+    assert _resolved_model_version(second.output) == "2026-12-08-dev"
+    assert not (tmp_path / ".claims").exists()
+
+
+def test_a_run_claims_its_version_and_prints_how_to_resume_it(runner, today, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    result = runner.invoke(experiment_main(_build_two), ["--version", "probe-dev", "--run"])
+    assert result.exit_code == 0, result.output
+    assert "Run version: probe-2026-12-08-dev (continue it with --resume probe-2026-12-08)" in result.output
+
+
+def test_a_calendar_version_is_used_as_given(runner):
+    result = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16"])
+    assert result.exit_code == 0, result.output
+    assert "Run version" not in result.output
+    assert _resolved_model_version(result.output) == "2026.07.16"
 
 
 def _resolved_model_version(output: str) -> str:
@@ -112,40 +135,41 @@ def _resolved_model_version(output: str) -> str:
     return line.split("models/toy@", 1)[1].split()[0]
 
 
-def test_each_dev_invocation_resolves_to_a_different_mutable_version(runner):
-    first = runner.invoke(experiment_main(_build_two), ["--version", "dev"])
-    second = runner.invoke(experiment_main(_build_two), ["--version", "dev"])
+def test_each_dev_run_gets_the_next_count_of_the_day(runner, today):
+    first = runner.invoke(experiment_main(_build_two), ["--version", "dev", "--run"])
+    second = runner.invoke(experiment_main(_build_two), ["--version", "dev", "--run"])
     assert first.exit_code == 0, first.output
     assert second.exit_code == 0, second.output
-    v1, v2 = _resolved_model_version(first.output), _resolved_model_version(second.output)
-    assert v1 != v2
-    assert v1.endswith("-dev") and v2.endswith("-dev")
+    assert "Run version: 2026-12-08-dev " in first.output
+    assert "Run version: 2026-12-08-2-dev " in second.output
 
 
 def test_resume_continues_the_version_an_earlier_run_printed(runner, tmp_path, monkeypatch):
     monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
     started = runner.invoke(experiment_main(_build_two), ["--version", "dev", "--run"])
     assert started.exit_code == 0, started.output
-    (version,) = re.findall(r"--resume (\S+)\)", started.output)
-    resumed = runner.invoke(experiment_main(_build_two), ["--resume", version])
+    (short,) = re.findall(r"--resume (\S+)\)", started.output)
+    resumed = runner.invoke(experiment_main(_build_two), ["--resume", short])
     assert resumed.exit_code == 0, resumed.output
-    assert _resolved_model_version(resumed.output) == version
+    assert _resolved_model_version(resumed.output) == f"{short}-dev"
 
 
-def test_resume_takes_the_token_of_an_earlier_run(runner, tmp_path, monkeypatch):
+def test_resume_takes_the_short_form_or_latest(runner, today, tmp_path, monkeypatch):
     monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    runner.invoke(experiment_main(_build_two), ["--version", "dev", "--run"])
     started = runner.invoke(experiment_main(_build_two), ["--version", "dev", "--run"])
-    (version,) = re.findall(r"--resume (\S+)\)", started.output)
-    token = version.removesuffix("-dev").rpartition("-")[2]
-    resumed = runner.invoke(experiment_main(_build_two), ["--resume", token])
-    assert resumed.exit_code == 0, resumed.output
-    assert _resolved_model_version(resumed.output) == version
+    (short,) = re.findall(r"--resume (\S+)\)", started.output)
+    assert short == "2026-12-08-2"
+    for ref in (short, "latest"):
+        resumed = runner.invoke(experiment_main(_build_two), ["--resume", ref])
+        assert resumed.exit_code == 0, resumed.output
+        assert _resolved_model_version(resumed.output) == "2026-12-08-2-dev"
 
 
 @pytest.mark.parametrize("mode", [[], ["--run"]])
 def test_resume_with_nothing_to_resume_is_rejected(runner, tmp_path, monkeypatch, mode):
     monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
-    result = runner.invoke(experiment_main(_build_two), ["--resume", "20261005-091500-a1b2-dev", *mode])
+    result = runner.invoke(experiment_main(_build_two), ["--resume", "2026-10-05-dev", *mode])
     assert result.exit_code != 0
     assert "nothing to resume" in result.output
 
@@ -195,6 +219,12 @@ def test_plan_reports_each_artifact_state(runner, tmp_path, monkeypatch):
     assert "payload: 'a' -> 'b'" in changed.output
     dev = runner.invoke(experiment_main(build("a")), ["--version", "dev"])
     assert "mutable" in dev.output
+    fingerprints = [
+        apply("scratch/marker", _write_marker_with, version="2026.07.16", out=OUT, payload=p).fingerprint()
+        for p in ("a", "b")
+    ]
+    for output in (first.output, built.output, changed.output):
+        assert not any(fingerprint in output for fingerprint in fingerprints)
 
 
 @pytest.mark.parametrize("mode", [[], ["--run"]])
@@ -277,13 +307,15 @@ def test_a_rerun_sweep_runs_only_its_missing_trials(runner, tmp_path, monkeypatc
     assert all(p.stat().st_mtime_ns == t for p, t in stamps.items())  # finished trials were not rebuilt
 
 
-def test_a_sweep_over_sub_configs_names_each_trial_by_digest(runner, tmp_path, monkeypatch):
+def test_a_sweep_over_sub_configs_names_each_trial_in_words(runner, tmp_path, monkeypatch):
     monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
     sweep = ["--sweep", "optimizer=[{type: adam}, {type: muon}]", "--show-config"]
     result = runner.invoke(experiment_main(_knob_trial), ["--version", "2026.07.16", *sweep])
     assert result.exit_code == 0, result.output
-    names = {line.split()[-1] for line in result.output.splitlines() if "models/knobs/set-" in line}
-    assert len(names) == 2
+    names = {
+        line.split()[-1] for line in result.output.splitlines() if line.startswith("  ") and "models/knobs/" in line
+    }
+    assert names == {"models/knobs/optimizer=type-adam@2026.07.16", "models/knobs/optimizer=type-muon@2026.07.16"}
     # Each trial's optimizer decoded to the registered class its mapping names.
     assert sorted(re.findall(r"^  __class__: (\w+)$", result.output, re.MULTILINE)) == ["adam", "muon"]
 
@@ -449,3 +481,27 @@ def test_experiment_is_refused_outside_a_git_checkout(runner, tmp_path, monkeypa
     result = runner.invoke(experiment_main(_marker), ["--version", "dev", "--experiment", "warmup"])
     assert result.exit_code != 0
     assert "Git checkout" in result.output
+
+
+def test_a_run_writes_the_dashboard_and_a_plan_does_not(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    planned = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16"])
+    assert planned.exit_code == 0, planned.output
+    assert not (tmp_path / "dashboard.html").exists()
+    built = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16", "--run"])
+    assert built.exit_code == 0, built.output
+    assert f"Dashboard: {tmp_path / 'dashboard.html'}" in built.output
+    assert "models/toy@2026.07.16" in (tmp_path / "dashboard.html").read_text()
+
+
+def test_a_failed_run_still_writes_the_dashboard(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+
+    def broken(out):
+        raise RuntimeError("boom")
+
+    failed = runner.invoke(
+        experiment_main(lambda **_: apply("scratch/broken", broken, out=OUT)), ["--version", "2026.07.16", "--run"]
+    )
+    assert failed.exit_code != 0
+    assert "scratch/broken@2026.07.16" in (tmp_path / "dashboard.html").read_text()

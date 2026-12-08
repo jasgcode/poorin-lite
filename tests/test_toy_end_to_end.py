@@ -69,37 +69,37 @@ def test_the_toy_pipeline_through_every_workflow_path(workspace):
     # --run builds the data and the training run.
     out = _ok(_cli(repo, toy, "--version", "dev", "--run"))
     dev = RUN_VERSION.search(out).group(1)
-    token = dev.split("-")[-2]
-    assert any(name.endswith(f"toy/train@{dev}") for name in _records(prefix))
+    short = dev.removesuffix("-dev")
+    assert any(name.endswith(f"toy-regression/train@{dev}") for name in _records(prefix))
 
     # A calendar version builds once; a second run is served from cache.
     _ok(_cli(repo, toy, "--version", CALENDAR, "--run"))
-    record = prefix / "toy" / "train" / CALENDAR / ".artifact.json"
+    record = prefix / "toy-regression" / "train" / CALENDAR / ".artifact.json"
     first = record.stat().st_mtime_ns
     _ok(_cli(repo, toy, "--version", CALENDAR, "--run"))
     assert record.stat().st_mtime_ns == first
 
     # --set names a new trial with a new recipe.
     _ok(_cli(repo, toy, "--version", CALENDAR, "--set", "lr=0.1", "--run"))
-    trials = {label: data for label, data in _records(prefix).items() if label.startswith("toy/train/")}
+    trials = {label: data for label, data in _records(prefix).items() if label.startswith("toy-regression/train/")}
     assert len(trials) == 1
     (trial,) = trials.values()
     assert trial["config"]["lr"] == 0.1
-    base = _records(prefix)[f"toy/train@{CALENDAR}"]
+    base = _records(prefix)[f"toy-regression/train@{CALENDAR}"]
     assert trial["fingerprint"] != base["fingerprint"]
 
     # A sweep builds one trial per value.
     _ok(_cli(repo, toy, "--version", "sweep-dev", "--sweep", "lr=[0.02, 0.03]", "--run"))
-    swept = [r for r in collect_runs(str(prefix)) if "toy/train/" in r.label and "sweep" in r.label]
+    swept = [r for r in collect_runs(str(prefix)) if "toy-regression/train/" in r.label and "sweep" in r.label]
     assert len(swept) == 2
 
-    # --resume continues the first dev run by its token.
-    out = _ok(_cli(repo, toy, "--resume", token, "--run"))
+    # --resume continues the first dev run by its short form.
+    out = _ok(_cli(repo, toy, "--resume", short, "--run"))
     assert dev in out
 
-    # runs list and runs show find the run by its token.
-    assert f"toy/train@{dev}" in _ok(_cli(repo, "repro.experiment.runs", "list"))
-    shown = _ok(_cli(repo, "repro.experiment.runs", "show", f"toy/train@{token}"))
+    # runs list and runs show find the run by its short form.
+    assert f"toy-regression/train@{dev}" in _ok(_cli(repo, "repro.experiment.runs", "list"))
+    shown = _ok(_cli(repo, "repro.experiment.runs", "show", f"toy-regression/train@{short}"))
     assert dev in shown
 
     # --experiment tags a run's records; runs list --experiment finds them.
@@ -116,7 +116,7 @@ def test_the_toy_pipeline_through_every_workflow_path(workspace):
         _cli(
             repo,
             "repro.evaluation.evaluate",
-            f"toy/train@{token}",
+            f"toy-regression/train@{short}",
             "--suite",
             "heldout_mse",
             "--steps",
@@ -126,7 +126,7 @@ def test_the_toy_pipeline_through_every_workflow_path(workspace):
             "--run",
         )
     )
-    label = next(r.label for r in collect_runs(str(prefix)) if r.label.endswith(f"toy/train@{dev}"))
+    label = next(r.label for r in collect_runs(str(prefix)) if r.label.endswith(f"toy-regression/train@{dev}"))
     results = eval_results(str(prefix), run=label)
     assert sorted(r.step for r in results) == [50, 100, 150, 200]
     assert all(r.metrics["eval/mse"] < 1.0 for r in results)
@@ -136,4 +136,4 @@ def test_the_toy_pipeline_through_every_workflow_path(workspace):
     experiment.write_text(experiment.read_text() + "\n# an uncommitted change\n")
     refused = _cli(repo, toy, "--version", "2026.10.18", "--run")
     assert refused.returncode != 0
-    assert read_record(str(prefix / "toy" / "train" / "2026.10.18")) is None
+    assert read_record(str(prefix / "toy-regression" / "train" / "2026.10.18")) is None

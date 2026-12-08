@@ -43,9 +43,7 @@ def check_drift(step: StepSpec) -> None:
     recorded = recorded_recipe(step.output_path)
     if recorded is not None and recorded.fingerprint != step.fingerprint:
         change = describe_drift(recorded.payload, step.fingerprint_payload)
-        raise FingerprintMismatchError(
-            drift_message(step.name, step.version, recorded.fingerprint, step.fingerprint, change)
-        )
+        raise FingerprintMismatchError(drift_message(step.name, step.version, change))
 
 
 def step_is_built(step: StepSpec) -> bool:
@@ -247,7 +245,7 @@ class StepRunner:
         """Launch a single step. Returns None if skipped."""
         output_path = step.output_path
         step_name = step.label
-        logger.info(f"Step = {step_name}\tFingerprint = {step.fingerprint}\tOutput_path = {output_path}")
+        logger.info("Building %s at %s", step_name, output_path)
 
         # Raises if the output records another recipe.
         check_drift(step)

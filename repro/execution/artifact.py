@@ -287,10 +287,14 @@ def accept_recipe(output_path: str, fingerprint: str, payload: str) -> None:
     )
 
 
-def drift_message(name: str, version: str, recorded: str, now: str, change: str) -> str:
-    """Why ``name@version`` cannot reuse its output, and the two ways forward."""
+# What a drift message says when the recorded recipe's config was not kept, so no diff exists.
+UNLISTED_CHANGE = "\n(The recorded recipe's config was not kept, so the change cannot be listed.)"
+
+
+def drift_message(name: str, version: str, change: str) -> str:
+    """Why ``name@version`` cannot reuse its output, what changed, and the two ways forward."""
     return (
-        f"{name}@{version}: the output records recipe {recorded}, but the recipe is now {now}.{change}\n"
+        f"{name}@{version} was built from another recipe.{change or UNLISTED_CHANGE}\n"
         f"Change the version to build the new recipe, or pass --accept-drift {name} to keep the output."
     )
 

@@ -1,4 +1,4 @@
-source_roots = [".", "src"]
+source_roots = ["."]
 exclude = ["tests", "**/__pycache__", ".venv"]
 
 [[modules]]
@@ -12,3 +12,23 @@ depends_on = ["repro"]
 [[modules]]
 path = "experiments"
 depends_on = ["repro", "project"]
+
+# What project code may import from repro. Everything else in repro is internal; repro's own
+# modules import each other freely. Keep this in step with the API in repro/README.md.
+[[interfaces]]
+from = ["repro"]
+expose = [
+    "accelerator\\.exclusive_accelerator",
+    "settings\\.prefix",
+    "execution\\.lazy\\.(ArtifactStep|StepContext|run|resolve|apply|OUT)",
+    "execution\\.artifact\\.Artifact",
+    "execution\\.fingerprint\\.register_fingerprint",
+    "execution\\.recorded_config\\.decode_recorded",
+    "execution\\.build_context\\.resolve_version",
+    "experiment\\.cli\\.build_options",
+    "experiment\\.overrides\\.(Overrides|OverrideError)",
+    "experiment\\.namespacing\\.user_namespaced_name",
+    "experiment\\.run_refs\\.collect_runs",
+    "evaluation\\.contract\\.(Suite|EvaluableCheckpoint|FinishedRun|EvalResult|EvalRuntime|recorded|checkpoint_path|checkpoint_steps|CHECKPOINT_STEP_PREFIX|DEFAULT_CHECKPOINTS_PATH)",
+    "evaluation\\.evaluate\\.eval_results",
+]

@@ -4,7 +4,8 @@
     uv run python -m experiments.toy_regression --version dev --run            # build it
     uv run python -m experiments.toy_regression --version dev --set lr=0.1 --run
     uv run python -m experiments.toy_regression --version dev --sweep "lr=[0.01, 0.1]" --run
-    uv run python -m repro.evaluation.evaluate toy/train@TOKEN --suite heldout_mse --steps all --version dev --run
+    uv run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all \
+        --version dev --run
 
 ``--log-every`` shows how an experiment adds its own option: it changes only what the run logs, so
 it is a runtime arg and stays out of the fingerprint. A value that changes results belongs in the
@@ -31,8 +32,8 @@ from repro.experiment.overrides import Overrides
 
 logger = logging.getLogger(__name__)
 
-DATA_NAME = "toy/data"
-TRAIN_NAME = "toy/train"
+DATA_NAME = "toy-regression/data"
+TRAIN_NAME = "toy-regression/train"
 TRAIN_FILE = "train.json"
 
 

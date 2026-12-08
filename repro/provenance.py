@@ -19,16 +19,16 @@ import getpass
 import logging
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from repro.git import read_git, run_git
 from repro.settings import SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,8 @@ class Provenance:
         snapshot_commit: The commit that saved the uncommitted changes (``save_snapshot``), if any.
         note: The launch's own description of what the run tries, if given.
         experiment: The slug of the experiment (``docs/experiments/<slug>.md``) the launch ran for, if given.
+        worktree: The top-level path of the linked worktree the launch ran in, or ``None`` in the main
+            checkout or outside one.
     """
 
     tree_hash: str
@@ -78,6 +80,7 @@ class Provenance:
     snapshot_commit: str | None = None
     note: str | None = None
     experiment: str | None = None
+    worktree: str | None = None
 
     @classmethod
     def capture(cls, repo_dir: Path | None = None) -> "Provenance":
@@ -98,6 +101,9 @@ class Provenance:
         stash = g("stash", "create")
         ref = stash or "HEAD"
         uncommitted = _status_entries(read_git(["status", "--porcelain", "-z", "--untracked-files=all"], repo_dir))
+        git_dir, common_dir, top_level = g(
+            "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"
+        ).splitlines() or ["", "", ""]
         commit_time, _, commit_subject = g("log", "-1", "--no-show-signature", "--format=%cI%n%s").partition("\n")
         return cls(
             tree_hash=g("rev-parse", "--short", f"{ref}^{{tree}}"),
@@ -111,6 +117,7 @@ class Provenance:
             commit_subject=commit_subject,
             commit_time=commit_time,
             uncommitted=uncommitted,
+            worktree=top_level if git_dir != common_dir else None,
         )
 
     @property
@@ -128,6 +135,8 @@ class Provenance:
         if not self.base_commit:
             return "no git checkout"
         head = f"{self.branch or 'detached'}@{self.base_commit[:7]}"
+        if self.worktree:
+            head = f"{head} (worktree {PurePosixPath(self.worktree).name})"
         if not self.dirty:
             return f"{head}  {_one_line(self.note or self.commit_subject)}".rstrip()
         if self.note:
@@ -139,30 +148,6 @@ class Provenance:
 
     def __str__(self) -> str:
         return self.label
-
-
-def read_git(args: Sequence[str], repo_dir: Path | str | None = None) -> str:
-    """Raw stdout of ``git args`` run in ``repo_dir``; "" when Git fails or is not installed.
-
-    Bytes that are not UTF-8, such as in a file name, decode to U+FFFD instead of raising.
-    """
-    try:
-        result = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace", cwd=repo_dir)
-    except FileNotFoundError:
-        return ""
-    return result.stdout if result.returncode == 0 else ""
-
-
-def run_git(args: Sequence[str], repo_dir: Path | str | None = None, env: Mapping[str, str] | None = None) -> str:
-    """Raw stdout of ``git args`` run in ``repo_dir``, decoded as :func:`read_git` decodes it.
-
-    Raises:
-        RuntimeError: Git exits nonzero; the message holds its stderr.
-    """
-    result = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace", cwd=repo_dir, env=env)
-    if result.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
-    return result.stdout
 
 
 def _status_entries(porcelain_z: str) -> tuple[str, ...]:

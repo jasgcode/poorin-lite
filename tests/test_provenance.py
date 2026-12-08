@@ -23,6 +23,7 @@ from repro.provenance import (
     username_segment,
 )
 from repro.settings import SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
+from tests.git_repos import add_worktree, git, init_repo
 
 # Artifact records serialize their provenance through pydantic.
 RECORD = TypeAdapter(Provenance)
@@ -400,3 +401,23 @@ def test_a_snapshot_fails_when_its_ref_stays_locked(tmp_path, monkeypatch):
     _snapshot_with_its_ref_locked(repo)
     with pytest.raises(RuntimeError, match="update-ref"):
         save_snapshot("try it", repo)
+
+
+def test_capture_in_a_worktree_records_its_branch_commit_and_path(tmp_path):
+    repo = init_repo(tmp_path / "main")
+    linked = add_worktree(repo, tmp_path / "linked", "feature-x")
+    (linked / "g.txt").write_text("feature\n")
+    git(["add", "g.txt"], linked)
+    git(["commit", "-m", "feature work"], linked)
+    captured = Provenance.capture(linked)
+    assert captured.branch == "feature-x"
+    assert captured.base_commit == git(["rev-parse", "--short", "HEAD"], linked).strip()
+    assert captured.commit_subject == "feature work"
+    assert captured.worktree == str(linked)
+    assert "(worktree linked)" in captured.label
+
+
+def test_capture_in_the_main_checkout_records_no_worktree(tmp_path):
+    repo = init_repo(tmp_path / "main")
+    add_worktree(repo, tmp_path / "linked", "feature-x")
+    assert Provenance.capture(repo).worktree is None

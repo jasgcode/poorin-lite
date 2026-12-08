@@ -24,12 +24,14 @@ This module makes that a one-liner while wiring up the deferred-version machiner
 ``--version`` is required — there is no silent ``dev`` default, because a deferred *dataset* at a
 mutable version rebuilds its (often multi-TB) cache on every run and, unlike a training checkpoint,
 is not namespaced per user. To iterate, pass ``--version dev``: each invocation gets a fresh,
-suffixed version, and ``--resume <version or token>`` continues an earlier one.
+dated version (``2026-12-08-dev``, then ``2026-12-08-2-dev``; see
+:mod:`repro.experiment.dev_versions`), and ``--resume <version>`` continues an earlier one.
 
 Before ``--run`` builds, the code is checked (:mod:`repro.experiment.code_check`): a calendar-
 versioned artifact builds only from committed code, and a run that builds only ``dev`` artifacts
 saves uncommitted changes as a snapshot commit under ``refs/repro/snapshots/``. The plan prints the
-code's one-line label and what ``--run`` would do.
+code's one-line label and what ``--run`` would do. After a run, finished or failed, the launcher
+rewrites the dashboard (:mod:`repro.dashboard`) and prints its path.
 
 The printed plan gives each artifact's state at its output path (see
 :mod:`repro.execution.cache_state`), so an artifact that resolved to a mutable version and will
@@ -58,10 +60,9 @@ import dataclasses
 import functools
 import itertools
 import json
-import secrets
 import textwrap
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,7 @@ import yaml
 from draccus.cfgparsing import parse_string
 
 from repro import settings
+from repro.dashboard import checkout_docs_dir, write_dashboard
 from repro.docs import CLOSED, DOCS_DIR, RULES, DocError, Kind, experiment_status
 from repro.execution.artifact import (
     DriftAcceptanceError,
@@ -82,9 +84,11 @@ from repro.execution.cache_state import HandleState, check_accept_drift, graph_s
 from repro.execution.lazy import ArtifactStep, graph_handles, lower_all, run
 from repro.execution.step_runner import DEFAULT_MAX_CONCURRENT, steps_to_build
 from repro.experiment.code_check import SHOWN_HASH_LENGTH, CodeVerdict, check_code, code_line, plan_lines, refusal
+from repro.experiment.dev_versions import claim_dev_version, dev_label, next_dev_version
 from repro.experiment.overrides import Override, OverrideError, Overrides
-from repro.experiment.run_refs import RunRefError, resume_version
-from repro.provenance import Provenance, launched_as, read_git, save_snapshot
+from repro.experiment.run_refs import DevVersion, RunRefError, resume_version
+from repro.git import read_git
+from repro.provenance import Provenance, launched_as, save_snapshot, username_segment
 
 BuildResult = ArtifactStep | Mapping[str, ArtifactStep] | list[ArtifactStep] | tuple[ArtifactStep, ...]
 BuildRunner = Callable[[list[ArtifactStep], int, frozenset[str]], None]
@@ -102,7 +106,8 @@ def _version_callback(ctx: click.Context, param: click.Parameter, value: str | N
 
 
 def _resume_callback(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
-    """Accept a dev version, or the token of one (``60b9``): calendar versions need no resume."""
+    """Accept a dev version, its short form (``2026-12-08-2``), ``latest``, or a label; a calendar
+    version needs no resume."""
     if value is None:
         return None
     try:
@@ -180,21 +185,18 @@ def grid(**axes: Sequence[Any]) -> list[dict[str, Any]]:
     return [dict(zip(keys, values, strict=True)) for values in itertools.product(*axes.values())]
 
 
-def run_version(version: str, *, now: datetime, token: str) -> str:
-    """The version a run uses for ``--version``.
+def _today() -> date:
+    """The date a dev launch is versioned by; a function so tests can fix it."""
+    return date.today()
 
-    A mutable version (``dev`` or ``<label>-dev``) gets a run suffix so each invocation writes to
-    a fresh output path: ``dev`` becomes ``20261005-091500-a1b2-dev`` and ``probe-dev`` becomes
-    ``probe-20261005-091500-a1b2-dev``. Without the suffix, a rerun lands on the previous run's
-    ``{name}/dev`` path and a checkpointer resumes from its last checkpoint instead of
-    training from scratch. A calendar version is returned unchanged. ``--resume`` reuses a
-    suffixed version to continue that run.
-    """
+
+def launch_version(version: str, *, building: bool) -> str:
+    """The version a launch with ``--version VERSION`` uses: a calendar version as given; for a mutable
+    one, the date and count of this user's next dev launch, claimed when ``building``."""
     if not is_mutable_version(version):
         return version
-    label = version.removesuffix("dev").rstrip("-")
-    stamped = f"{now:%Y%m%d-%H%M%S}-{token}"
-    return f"{label}-{stamped}-dev" if label else f"{stamped}-dev"
+    choose = claim_dev_version if building else next_dev_version
+    return choose(settings.prefix(), username_segment(), dev_label(version), _today())
 
 
 def _as_handles(result: BuildResult) -> list[ArtifactStep]:
@@ -211,14 +213,14 @@ def _as_handles(result: BuildResult) -> list[ArtifactStep]:
 
 
 def _print_plan(states: list[HandleState], shown: list[HandleState], code: list[str]) -> None:
-    """The prefix, the code the run would use, one line per artifact (state, fingerprint,
-    ``name@version``) with the diff under a drifted one, then the identity config of each artifact
+    """The prefix, the code the run would use, one line per artifact (state, ``name@version``) with
+    the diff under a drifted one, then the identity config of each artifact
     in ``shown`` as YAML."""
     click.echo(f"Prefix: {settings.prefix()}")
     for line in code:
         click.echo(line)
     for state in states:
-        click.echo(f"  {state.state.value:<26} {state.fingerprint}  {state.label}")
+        click.echo(f"  {state.state.value:<26} {state.label}")
         if state.change:
             click.echo(textwrap.indent(state.change.strip(), "      "))
     for state in shown:
@@ -247,7 +249,7 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
         default=None,
         callback=_resume_callback,
         metavar="VERSION",
-        help="Continue an earlier dev run by its version, as printed when it started, or the 4-hex token in it.",
+        help="Continue an earlier dev run by its version as printed when it started (2026-12-08-2), latest, or a label.",
     )
     @click.option(
         "--version-of",
@@ -331,13 +333,18 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
             _check_experiment(experiment)
         if (default_version is None) == (resume_version is None):
             raise click.UsageError("pass exactly one of --version or --resume")
+        if show_config and do_run:
+            raise click.UsageError("--show-config prints the plan; it cannot be combined with --run")
         if resume_version is not None:
             version = resume_version
         else:
             assert default_version is not None
-            version = run_version(default_version, now=datetime.now(), token=secrets.token_hex(2))
-        if is_mutable_version(version):
-            click.echo(f"Run version: {version} (continue this run with --resume {version})")
+            version = launch_version(default_version, building=do_run)
+        dev = DevVersion.parse(version)
+        if dev is not None and resume_version is None and not do_run:
+            click.echo(f"Run version: {version} (the next free one; --run claims it)")
+        elif dev is not None:
+            click.echo(f"Run version: {version} (continue it with --resume {dev.short})")
         points = grid(**sweeps) if sweeps else [{}]
         codex = VersionCodex(default=version, by_name=versions_of)
         try:
@@ -364,8 +371,6 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
                 f"never applied: {unapplied}. This experiment does not apply its overrides to its config.",
                 param_hint="--set/--sweep",
             )
-        if show_config and do_run:
-            raise click.UsageError("--show-config prints the plan; it cannot be combined with --run")
         launch = dataclasses.replace(Provenance.capture(), note=note, experiment=experiment)
         check = check_code(launch, steps_to_build(specs), allow_uncommitted=allow_uncommitted)
         try:
@@ -392,8 +397,12 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
                 snapshot = save_snapshot(launch.note or launch.change_summary)
                 launch = dataclasses.replace(launch, snapshot_commit=snapshot)
             click.echo(code_line(launch))
-            with launched_as(launch):
-                runner(handles, max_concurrent, frozenset(accept_drift))
+            try:
+                with launched_as(launch):
+                    runner(handles, max_concurrent, frozenset(accept_drift))
+            finally:
+                # A failed run shows as failed.
+                click.echo(f"Dashboard: {write_dashboard(settings.prefix(), checkout_docs_dir())}")
             if launch.snapshot_commit is not None:
                 click.echo(f"See changes: git diff {launch.base_commit} {launch.snapshot_commit[:SHOWN_HASH_LENGTH]}")
         except (FingerprintMismatchError, DriftAcceptanceError) as e:

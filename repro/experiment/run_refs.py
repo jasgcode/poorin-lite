@@ -6,11 +6,12 @@
 ``NAME@REF`` names a run wherever one is typed (``evaluate``, ``runs show``):
 
 - a full version names itself;
-- a 4-hex token (``60b9``) names the dev run whose version it suffixes;
+- a dev version without its ``-dev`` (``2026-12-08-2``, ``probe-2026-12-08``) names that dev version;
 - ``latest`` names the newest dev run of ``NAME``;
-- anything else is a label: ``accept`` names the newest ``accept-<stamp>-<token>-dev`` run.
+- anything else is a label: ``accept`` names the newest ``accept-<date>[-<count>]-dev`` run.
 
-"Newest" orders by the timestamp a dev version carries (:func:`repro.experiment.cli.run_version`).
+A dev version is the launch's date and its count that day (:class:`DevVersion`), and "newest" orders
+by both.
 ``NAME`` matches a run's name with or without the user's ``users/<you>/`` namespace. References
 resolve once, at the command line; names, fingerprints, and records hold only full versions.
 """
@@ -18,7 +19,7 @@ resolve once, at the command line; names, fingerprints, and records hold only fu
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
@@ -33,11 +34,11 @@ from repro.execution.step_status import (
 )
 from repro.provenance import username_segment
 
-# Prefix directories that hold scratch space, not artifacts.
-SCRATCH_DIRS = frozenset({"tmp"})
-# A suffixed dev version: [label-]YYYYMMDD-HHMMSS-<token>-dev (repro.experiment.cli.run_version).
-STAMPED_VERSION = re.compile(r"^(?:(?P<label>.+)-)?(?P<stamp>\d{8}-\d{6})-(?P<token>[0-9a-f]{4})-dev$")
-TOKEN = re.compile(r"^[0-9a-f]{4}$")
+# Prefix directories that hold scratch space or claims, not artifacts.
+SCRATCH_DIRS = frozenset({"tmp", ".claims"})
+DEV_SUFFIX = "-dev"
+# A dated dev version: [label-]YYYY-MM-DD[-count]-dev, the count absent for the day's first.
+DEV_VERSION = re.compile(r"^(?:(?P<label>.+?)-)?(?P<date>\d{4}-\d{2}-\d{2})(?:-(?P<count>\d+))?-dev$")
 LATEST = "latest"
 # How many of a name's versions an unknown reference lists.
 LISTED_VERSIONS = 10
@@ -110,16 +111,39 @@ class RunRefError(ValueError):
 
 
 @dataclass(frozen=True)
-class StampedVersion:
+class DevVersion:
+    """A dev launch's version: an optional label, the launch's date, and its count that day (from 1)."""
+
     label: str | None
-    stamp: str
-    token: str
+    date: date
+    count: int
 
+    @classmethod
+    def parse(cls, version: str) -> "DevVersion | None":
+        """The parts of a dated dev version, or ``None`` for any other version."""
+        match = DEV_VERSION.match(version)
+        if match is None:
+            return None
+        try:
+            day = date.fromisoformat(match["date"])
+        except ValueError:
+            return None
+        count = int(match["count"]) if match["count"] else 1
+        if match["count"] and count < 2:
+            return None
+        return cls(match["label"], day, count)
 
-def stamped(version: str) -> StampedVersion | None:
-    """The parts of a suffixed dev version, or ``None`` for any other version."""
-    match = STAMPED_VERSION.match(version)
-    return None if match is None else StampedVersion(match["label"], match["stamp"], match["token"])
+    @property
+    def short(self) -> str:
+        """The version without ``-dev``, as a reference names it."""
+        parts = [self.label] if self.label else []
+        parts.append(self.date.isoformat())
+        if self.count > 1:
+            parts.append(str(self.count))
+        return "-".join(parts)
+
+    def __str__(self) -> str:
+        return f"{self.short}{DEV_SUFFIX}"
 
 
 def _split(label: str) -> tuple[str, str]:
@@ -127,10 +151,25 @@ def _split(label: str) -> tuple[str, str]:
     return name, version
 
 
-def _newest(runs: list[tuple[Run, StampedVersion]]) -> list[Run]:
+def _newest(runs: list[tuple[Run, DevVersion]]) -> list[Run]:
     if not runs:
         return []
-    return [max(runs, key=lambda pair: pair[1].stamp)[0]]
+    return [max(runs, key=lambda pair: (pair[1].date, pair[1].count))[0]]
+
+
+def _dev_runs(runs: list[Run]) -> list[tuple[Run, DevVersion]]:
+    return [(r, v) for r in runs if (v := DevVersion.parse(_split(r.label)[1])) is not None]
+
+
+def _matching(runs: list[Run], wanted: str) -> list[Run]:
+    """The runs ``wanted`` names among ``runs``: its version exactly, its short form, latest, or a label."""
+    exact = [r for r in runs if _split(r.label)[1] in (wanted, f"{wanted}{DEV_SUFFIX}")]
+    if exact:
+        return exact
+    dev = _dev_runs(runs)
+    if wanted == LATEST:
+        return _newest(dev)
+    return _newest([(r, v) for r, v in dev if v.label == wanted])
 
 
 def resolve_run(prefix: str, ref: str, *, finished_only: bool) -> Run:
@@ -142,16 +181,9 @@ def resolve_run(prefix: str, ref: str, *, finished_only: bool) -> Run:
     runs = [r for r in collect_runs(prefix) if _split(r.label)[0] in names]
     if finished_only:
         runs = [r for r in runs if r.state is RunState.BUILT]
-    exact = [r for r in runs if _split(r.label)[1] == wanted]
-    if exact:
-        return exact[0]
-    dev = [(r, s) for r in runs if (s := stamped(_split(r.label)[1])) is not None]
-    if TOKEN.match(wanted):
-        matches = [r for r, s in dev if s.token == wanted]
-    elif wanted == LATEST:
-        matches = _newest(dev)
-    else:
-        matches = _newest([(r, s) for r, s in dev if s.label == wanted])
+    matches = _matching(runs, wanted)
+    if len({_split(r.label)[1] for r in matches}) == 1:
+        matches = matches[:1]
     kind = "finished run" if finished_only else "run"
     if not matches:
         versions = sorted((_split(r.label)[1] for r in runs), reverse=True)[:LISTED_VERSIONS]
@@ -162,21 +194,15 @@ def resolve_run(prefix: str, ref: str, *, finished_only: bool) -> Run:
 
 
 def resume_version(prefix: str, value: str) -> str:
-    """The version ``--resume VALUE`` continues: ``VALUE`` itself, or the dev version whose token it is.
+    """The version ``--resume VALUE`` continues: a full version, a dev version's short form, ``latest``,
+    or a label, matched against every run under ``prefix`` since ``--resume`` takes no name.
 
-    ``--resume`` takes no name, so a token is matched against every dev run under ``prefix``; a
-    sweep's trials share one version, so several runs may carry it.
+    A sweep's trials share one version, so several runs may carry it. A value that names no dev run
+    is returned as given, for the launcher to refuse.
     """
-    if not TOKEN.match(value):
+    if value.endswith(DEV_SUFFIX) or DevVersion.parse(f"{value}{DEV_SUFFIX}") is not None:
+        return value if value.endswith(DEV_SUFFIX) else f"{value}{DEV_SUFFIX}"
+    matches = _matching(collect_runs(prefix), value)
+    if not matches:
         return value
-    versions = set()
-    for run in collect_runs(prefix):
-        version = _split(run.label)[1]
-        parts = stamped(version)
-        if parts is not None and parts.token == value:
-            versions.add(version)
-    if not versions:
-        raise RunRefError(f"no dev run under {prefix} has the token {value}")
-    if len(versions) > 1:
-        raise RunRefError(f"the token {value} suffixes several versions, so pass one: {sorted(versions)}")
-    return versions.pop()
+    return _split(matches[0].label)[1]

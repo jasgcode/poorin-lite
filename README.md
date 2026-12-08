@@ -5,14 +5,16 @@ fork of Marin): artifacts addressed by `name@version`, recipe fingerprints, reco
 dev and calendar versions, an experiment launcher, run references, and an evaluation contract.
 Copy it to start a project; the copy is yours.
 
+Why it is built this way: [design philosophy](docs/DESIGN.md).
+
 ## Start a project
 
 ```bash
 git clone poorin-lite my-project && cd my-project
 rm -rf .git && git init -b main
-mv src/project src/my_project
-# Rename `project` to `my_project` in pyproject.toml (`packages`, isort's `known-first-party`)
-# and in the imports (`from project.toy import ...`), and set `[project] name`.
+mv project my_project
+# Rename `project` to `my_project` in pyproject.toml (`packages`, isort's `known-first-party`,
+# ty's `include`), in tach.toml (`[[modules]]`), and in the imports (`from project.toy import ...`), and set `[project] name`.
 uv sync
 uv run pytest
 ```
@@ -21,15 +23,15 @@ Clone rather than copy: a copied `.venv` keeps scripts that run the template's i
 its installed packages, and a copy brings along `artifacts/`.
 
 `repro/settings.py` holds the names a project may change: the prefix variable (`REPRO_PREFIX`,
-default `./artifacts`) and the git ref namespace for dev snapshots.
+default `artifacts/` in the main checkout, which every linked worktree shares) and the git ref namespace for dev snapshots.
 
 ## Layout
 
 | Path | Holds |
 |---|---|
 | `repro/` | the workflow: artifacts, the launcher, run references, evaluation ([design and API](repro/README.md)) |
-| `src/project/` | your code: models, environments, losses, checkpoint types, suites |
-| `experiments/` | pipelines that wire `src/` code into artifact steps |
+| `project/` | your code: models, environments, losses, checkpoint types, suites |
+| `experiments/` | pipelines that wire `project/` code into artifact steps |
 | `tests/` | tests for all three |
 | `docs/` | decisions, experiments, and designs ([rules](docs/README.md), [index](docs/index.md)) |
 
@@ -41,18 +43,20 @@ command.
 ```bash
 uv run python -m experiments.toy_regression --version dev            # print the plan
 uv run python -m experiments.toy_regression --version dev --run      # build it
-uv run python -m experiments.toy_regression --resume a1b2 --run      # continue a dev run by its token
+uv run python -m experiments.toy_regression --resume 2026-12-08 --run   # continue today's first dev run
 uv run python -m experiments.toy_regression --version 2026.10.17 --run   # a calendar version, from committed code
 uv run python -m experiments.toy_regression --version dev --set lr=0.1 --run
 uv run python -m experiments.toy_regression --version dev --sweep "lr=[0.01, 0.1]" --run
 uv run python -m experiments.toy_regression --version dev --experiment toy-lr --run   # a run for docs/experiments/toy-lr.md
 uv run python -m repro.experiment.runs list
-uv run python -m repro.experiment.runs show toy/train@a1b2
-uv run python -m repro.evaluation.evaluate toy/train@a1b2 --suite heldout_mse --steps all --version dev --run
+uv run python -m repro.experiment.runs show toy-regression/train@latest
+uv run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all --version dev --run
+uv run python -m repro.dashboard                                      # write artifacts/dashboard.html
 ```
 
-- A **dev** version (`dev`, `probe-dev`) gets a fresh stamped version each launch, lives under
-  `users/<you>/`, rebuilds every time, and saves uncommitted code as a snapshot commit.
+- A **dev** version (`dev`, `probe-dev`) becomes the launch's date and count that day
+  (`2026-12-08-dev`, then `2026-12-08-2-dev`), lives under `users/<you>/`, rebuilds every time, and
+  saves uncommitted code as a snapshot commit.
 - A **calendar** version (`2026.10.17`) is built once and served from cache after; it refuses
   uncommitted code unless `--allow-uncommitted` is passed.
 - Each output holds `.artifact.json`: the recipe's config and fingerprint, its dependencies by

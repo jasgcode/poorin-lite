@@ -1,6 +1,6 @@
 """A toy regression task: data from a known line, a linear model fit by SGD, and its evaluation suite.
 
-Project code lives in ``src/project``; ``experiments/`` wires it into artifact steps. The
+Project code lives in ``project/``; ``experiments/`` wires it into artifact steps. The
 checkpoint type and its suites live here, beside the model, so a recorded ``result_type`` always
 imports.
 """

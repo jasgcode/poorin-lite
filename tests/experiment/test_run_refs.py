@@ -12,9 +12,10 @@ from repro.execution.step_status import STATUS_RUNNING, STATUS_SUCCESS, StatusFi
 from repro.experiment.run_refs import RunRefError, RunState, resolve_run, resume_version, run_state
 from repro.provenance import username_segment
 
-ACCEPT_OLD = "accept-20261011-210614-7f16-dev"
-ACCEPT_NEW = "accept-20261012-201822-60b9-dev"
-PROBE = "probe-20261012-090000-a1b2-dev"
+ACCEPT_OLD = "accept-2026-10-11-dev"
+ACCEPT_NEW = "accept-2026-10-12-2-dev"
+PROBE = "probe-2026-10-12-3-dev"
+OLD_TOKEN = "20261011-210614-7f16-dev"
 
 
 @pytest.fixture
@@ -44,23 +45,28 @@ def test_a_full_version_resolves_to_itself(prefix):
     assert _version(prefix, "episode/wam@2026.10.13") == "2026.10.13"
 
 
-def test_a_token_resolves_to_the_run_it_suffixes(prefix):
+def test_a_short_form_resolves_to_its_dev_version(prefix):
     _run(prefix, _dev("episode/wam"), ACCEPT_OLD)
     _run(prefix, _dev("episode/wam"), ACCEPT_NEW)
-    assert _version(prefix, "episode/wam@60b9") == ACCEPT_NEW
+    assert _version(prefix, "episode/wam@accept-2026-10-12-2") == ACCEPT_NEW
 
 
-def test_a_token_two_runs_share_is_refused_listing_both(prefix):
-    twin = "probe-20261013-080000-60b9-dev"
-    _run(prefix, _dev("episode/wam"), ACCEPT_NEW)
-    _run(prefix, _dev("episode/wam"), twin)
-    with pytest.raises(RunRefError) as refused:
-        resolve_run(str(prefix), "episode/wam@60b9", finished_only=True)
-    assert ACCEPT_NEW in str(refused.value) and twin in str(refused.value)
+def test_latest_orders_by_date_then_count(prefix):
+    _run(prefix, _dev("episode/wam"), "2026-10-12-10-dev")
+    _run(prefix, _dev("episode/wam"), "2026-10-12-9-dev")
+    _run(prefix, _dev("episode/wam"), "2026-10-11-30-dev")
+    assert _version(prefix, "episode/wam@latest") == "2026-10-12-10-dev"
+
+
+def test_an_old_token_version_resolves_only_by_its_full_version(prefix):
+    _run(prefix, _dev("episode/wam"), OLD_TOKEN)
+    assert _version(prefix, f"episode/wam@{OLD_TOKEN}") == OLD_TOKEN
+    with pytest.raises(RunRefError):
+        resolve_run(str(prefix), "episode/wam@latest", finished_only=True)
 
 
 def test_a_label_resolves_to_its_latest_run_by_version_time(prefix):
-    # Written newest first, so file times disagree with the versions' timestamps.
+    # Written newest first, so file times disagree with the versions' dates.
     _run(prefix, _dev("episode/wam"), ACCEPT_NEW)
     _run(prefix, _dev("episode/wam"), ACCEPT_OLD)
     _run(prefix, _dev("episode/wam"), PROBE)
@@ -87,13 +93,15 @@ def test_an_unknown_reference_lists_the_versions_there_are(prefix):
         resolve_run(str(prefix), "episode/wam@ffff", finished_only=True)
 
 
-def test_resume_takes_a_token_or_a_full_version(prefix):
+def test_resume_takes_a_full_version_a_short_form_latest_or_a_label(prefix):
     _run(prefix, _dev("episode/wam"), ACCEPT_NEW, status=STATUS_RUNNING)
     _run(prefix, _dev("episode/vla"), ACCEPT_NEW, status=STATUS_RUNNING)  # one sweep, one version
-    assert resume_version(str(prefix), "60b9") == ACCEPT_NEW
+    _run(prefix, _dev("episode/wam"), ACCEPT_OLD)
+    assert resume_version(str(prefix), "accept-2026-10-12-2") == ACCEPT_NEW
     assert resume_version(str(prefix), PROBE) == PROBE
-    with pytest.raises(RunRefError, match="no dev run"):
-        resume_version(str(prefix), "ffff")
+    assert resume_version(str(prefix), "latest") == ACCEPT_NEW
+    assert resume_version(str(prefix), "accept") == ACCEPT_NEW
+    assert resume_version(str(prefix), "2026.10.13") == "2026.10.13"  # refused by the launcher
 
 
 def test_a_running_status_is_started_only_while_a_build_holds_the_lock(prefix):

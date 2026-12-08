@@ -9,6 +9,7 @@ exercised exactly as it fires in production (before a run starts), plus the manu
 """
 
 import dataclasses
+import logging
 import os
 import shutil
 
@@ -115,6 +116,25 @@ def test_a_changed_recipe_is_refused_and_names_the_field(tmp_path, monkeypatch):
     assert read_record(f"{tmp_path}/datasets/toy/{V}").result == {"payload": "a"}
 
 
+def test_a_drift_message_names_the_artifact_and_values_not_fingerprints(tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    run(_toy(V, "a"))
+    with pytest.raises(FingerprintMismatchError) as refused:
+        run(_toy(V, "b"))
+    message = str(refused.value)
+    assert message.startswith(f"datasets/toy@{V} was built from another recipe.")
+    assert _toy(V, "a").fingerprint() not in message and _toy(V, "b").fingerprint() not in message
+    assert "--accept-drift datasets/toy" in message
+
+
+def test_the_runner_logs_each_step_by_name_without_its_fingerprint(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    caplog.set_level(logging.INFO, logger="repro.execution.step_runner")
+    run(_toy(V, "a"))
+    assert f"Building datasets/toy@{V} at {tmp_path}/datasets/toy/{V}" in caplog.text
+    assert _toy(V, "a").fingerprint() not in caplog.text
+
+
 def test_a_bumped_dependency_version_is_refused_at_the_built_consumer(tmp_path, monkeypatch):
     monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
     run(_consumer(_toy(V, "a")))
@@ -142,7 +162,7 @@ def test_two_recipes_for_one_output_in_one_graph_are_refused(tmp_path, monkeypat
         run(*handles)
     message = str(refused.value)
     assert f"datasets/toy@{V}" in message
-    assert _toy(V, "a").fingerprint() in message and _toy(V, "b").fingerprint() in message
+    assert "two recipes" in message and "payload:" in message
 
 
 def test_accepting_drift_serves_the_output_and_records_the_old_fingerprint(tmp_path, monkeypatch):

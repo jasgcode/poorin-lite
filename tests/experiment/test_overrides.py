@@ -4,7 +4,7 @@
 """Typed --set overrides: decoding, refusals, and the names they give a trial."""
 
 import dataclasses
-import datetime
+import re
 import typing
 
 import pytest
@@ -129,7 +129,7 @@ def test_a_trial_is_named_for_the_value_its_override_decodes_to():
     assert _set("trainer.steps=010").apply(FINGERPRINT, _config()).trainer.steps == 8
     assert _set("trainer.steps=010").named("x") == _set("trainer.steps=8").named("x")
     # A value YAML cannot read still names its trial; apply() reports it.
-    assert _set("trainer.steps={").named("x").startswith("x/set-")
+    assert _set("trainer.steps={").named("x") == "x/trainer.steps="
 
 
 def test_a_quoted_number_is_not_named_for_the_number():
@@ -139,30 +139,31 @@ def test_a_quoted_number_is_not_named_for_the_number():
     assert quoted.named("x") != number.named("x")
 
 
-def test_a_value_with_a_comma_or_equals_takes_the_digest_name():
-    # "mp=a=b,c=d" could otherwise read like two overrides another set might spell the same way.
-    name = _set("mp=params=float32,compute=bfloat16").named("grug/base")
-    assert name.startswith("grug/base/set-")
-    assert _set("mp=params=float32,compute=bfloat16").items[0].text == "params=float32,compute=bfloat16"
+def test_a_structured_value_is_named_by_its_words():
+    assert _set("optimizer={type: muon}").named("grug/base") == "grug/base/optimizer=type-muon"
+    # "=" and "," in a value cannot read as another override's separators.
+    assert _set("mp=params=float32,compute=bfloat16").named("grug/base") == (
+        "grug/base/mp=params-float32-compute-bfloat16"
+    )
 
 
-def test_each_trial_gets_its_own_run_id():
-    assert _set("trainer.steps=1").run_id("grug") != _set("trainer.steps=2").run_id("grug")
-    assert Overrides().run_id("grug") == "grug"
+def test_a_negative_value_keeps_its_sign():
+    assert _set("ema_beta=-0.5").named("x") == "x/ema_beta=-0.5"
+    assert _set("ema_beta=-0.5").named("x") != _set("ema_beta=0.5").named("x")
 
 
-def test_a_path_must_be_dotted_identifiers():
-    with pytest.raises(OverrideError):
-        Override.parse("trainer/steps=1")
+def test_a_long_value_is_cut_to_forty_characters():
+    name = _set(f"mp={'a' * 60}").named("x")
+    assert name == f"x/mp={'a' * 40}"
 
 
-@dataclasses.dataclass(frozen=True)
-class Schedule:
-    save_interval: datetime.timedelta = datetime.timedelta(minutes=10)
+def test_many_overrides_keep_whole_items_and_count_the_rest():
+    items = [f"field_{i}={'v' * 30}" for i in range(5)]
+    suffix = Overrides(tuple(Override.parse(item) for item in items)).named("x").removeprefix("x/")
+    assert len(suffix) <= 100
+    assert suffix == f"field_0={'v' * 30},field_1={'v' * 30},+3-more"
 
 
-def test_a_timedelta_field_decodes_from_seconds_and_from_its_record():
-    from_seconds = _set("save_interval=90").apply(FINGERPRINT, Schedule())
-    assert from_seconds.save_interval == datetime.timedelta(seconds=90)
-    recorded = _set("save_interval={days: 0, seconds: 30, microseconds: 0}").apply(FINGERPRINT, Schedule())
-    assert recorded.save_interval == datetime.timedelta(seconds=30)
+def test_a_name_never_carries_a_digest():
+    name = _set("optimizer={type: muon, lr: [1, 2]}", "mp='a b'").named("x")
+    assert re.search(r"[0-9a-f]{8}", name) is None

@@ -194,7 +194,14 @@ def test_show_rejects_an_unknown_run(checkout, prefix):
 
 
 def test_show_takes_a_short_reference(checkout, prefix):
-    _build("data/thing", Provenance.capture(), version="probe-20261012-090000-a1b2-dev")
-    result = CliRunner().invoke(main, ["show", "data/thing@a1b2"])
+    _build("data/thing", Provenance.capture(), version="probe-2026-10-12-dev")
+    result = CliRunner().invoke(main, ["show", "data/thing@probe-2026-10-12"])
     assert result.exit_code == 0, result.output
-    assert result.output.startswith("data/thing@probe-20261012-090000-a1b2-dev")
+    assert result.output.startswith("data/thing@probe-2026-10-12-dev")
+
+
+def test_show_prints_the_worktree_a_run_came_from(checkout, prefix):
+    _build("data/toy", dataclasses.replace(Provenance.capture(), worktree="/work/feature-x"))
+    result = CliRunner().invoke(main, ["show", "data/toy@2026.07.16"])
+    assert result.exit_code == 0, result.output
+    assert "Worktree     /work/feature-x" in result.output

@@ -4,11 +4,10 @@
 """Typed dotted-path overrides of an experiment's config, from ``--set`` and ``--sweep``.
 
 ``repro.experiment.cli`` parses the command line into one :class:`Overrides` per trial and passes
-it to the experiment, which applies it inside ``build_config`` (so the fingerprint sees it), names
-its artifact with :meth:`Overrides.named`, and derives its tracker run ID with
-:meth:`Overrides.run_id`. A value is YAML decoded by draccus against the field's annotated type, so
-union fields and draccus registries (``optimizer={type: muon}``) decode as they do in any draccus
-config.
+it to the experiment, which applies it inside ``build_config`` (so the fingerprint sees it) and
+names its artifact with :meth:`Overrides.named`. A value is YAML decoded by draccus against the
+field's annotated type, so union fields and draccus registries (``optimizer={type: muon}``) decode
+as they do in any draccus config.
 """
 
 import dataclasses
@@ -23,16 +22,17 @@ import yaml
 from draccus.cfgparsing import parse_string
 from draccus.utils import ParsingError
 
-from repro.execution.fingerprint import canonical_json, fingerprint_hash
 from repro.execution.lazy import StepContext
 from repro.execution.recorded_config import field_types
 
 T = TypeVar("T")
 
 
-# A value that may appear in an artifact's name as written; any other value names the trial by digest.
-_PLAIN_VALUE = re.compile(r"^[A-Za-z0-9_.+-]{1,40}$")
-_MAX_READABLE_SUFFIX = 100
+# Characters a value keeps in an artifact's name; a run of any others becomes one "-".
+_UNSAFE_RUN = re.compile(r"[^A-Za-z0-9_.+-]+")
+_UNSAFE_ENDS = re.compile(r"^[^A-Za-z0-9_.+-]+|[^A-Za-z0-9_.+-]+$")
+MAX_VALUE_LENGTH = 40
+MAX_SUFFIX_LENGTH = 100
 
 
 class OverrideError(ValueError):
@@ -82,7 +82,9 @@ class Override:
 
     @property
     def label(self) -> str:
-        return f"{'.'.join(self.path)}={_normalized(self.text)}"
+        """``path=value`` as an artifact's name shows it: the value in one spelling, as a slug."""
+        value = _UNSAFE_RUN.sub("-", _UNSAFE_ENDS.sub("", _normalized(self.text)))
+        return f"{'.'.join(self.path)}={value[:MAX_VALUE_LENGTH]}"
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,7 @@ class Overrides:
 
     def __post_init__(self) -> None:
         # Sorted paths put a path before every path beneath it. Overlapping overrides would apply in
-        # command-line order, while the trial's name and run ID sort them.
+        # command-line order, while the trial's name sorts them.
         paths = sorted(item.path for item in self.items)
         overlaps = [
             f"{'.'.join(outer)} and {'.'.join(inner)}"
@@ -117,23 +119,22 @@ class Overrides:
         """Paths ``apply`` never consumed: the experiment ignored its overrides."""
         return sorted(".".join(item.path) for item in self.items if item.path not in self._applied)
 
-    @property
-    def digest(self) -> str:
-        return fingerprint_hash(canonical_json(sorted(item.label for item in self.items)))
-
     def named(self, name: str) -> str:
-        """``name``, or ``name/<overrides>``: readable when every value is plain, else ``set-<digest>``."""
+        """``name``, or ``name/<overrides>`` with each value as words (``lr=0.01,optimizer=type-muon``).
+
+        A suffix longer than :data:`MAX_SUFFIX_LENGTH` keeps whole overrides and ends ``,+N-more``.
+        Two trials whose values read alike share a name; the recipe check refuses that rather than
+        let one reuse the other's output.
+        """
         if not self.items:
             return name
-        readable = ",".join(sorted(item.label for item in self.items))
-        plain = all(_PLAIN_VALUE.match(_normalized(item.text)) for item in self.items)
-        if plain and len(readable) <= _MAX_READABLE_SUFFIX:
-            return f"{name}/{readable}"
-        return f"{name}/set-{self.digest}"
-
-    def run_id(self, base: str) -> str:
-        """``base``, or ``base-<digest>``, so each trial logs to its own tracker run."""
-        return base if not self.items else f"{base}-{self.digest}"
+        labels = sorted(item.label for item in self.items)
+        for kept in range(len(labels), 0, -1):
+            rest = len(labels) - kept
+            suffix = ",".join(labels[:kept]) + (f",+{rest}-more" if rest else "")
+            if len(suffix) <= MAX_SUFFIX_LENGTH:
+                return f"{name}/{suffix}"
+        return f"{name}/{labels[0][:MAX_SUFFIX_LENGTH]}"
 
 
 def _replace_at(ctx: StepContext, obj: Any, item: Override, path: tuple[str, ...]) -> Any:

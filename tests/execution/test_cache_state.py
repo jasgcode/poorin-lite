@@ -87,6 +87,11 @@ def test_handles_for_one_artifact_are_read_once():
     ]
 
 
-def test_two_recipes_for_one_artifact_are_refused():
-    with pytest.raises(FingerprintMismatchError, match=f"datasets/toy@{V} is built from two recipes"):
-        graph_states([_toy(V, "a"), _toy(V, "b")])
+def test_two_recipes_for_one_artifact_are_refused_naming_the_changed_values():
+    first, second = _toy(V, "a"), _toy(V, "b")
+    with pytest.raises(FingerprintMismatchError, match=f"datasets/toy@{V} is built from two recipes") as refused:
+        graph_states([first, second])
+    message = str(refused.value)
+    assert "payload: 'a' -> 'b'" in message
+    assert first.fingerprint() not in message and second.fingerprint() not in message
+    assert "launch them separately" in message

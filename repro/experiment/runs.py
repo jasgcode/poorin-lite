@@ -28,7 +28,8 @@ from repro.execution.artifact import ArtifactRecord, read_record, write_record
 from repro.execution.step_status import STATUS_FILENAME
 from repro.experiment.code_check import SHOWN_HASH_LENGTH
 from repro.experiment.run_refs import Run, RunRefError, RunState, collect_runs, resolve_run, run_state
-from repro.provenance import Provenance, read_git
+from repro.git import read_git
+from repro.provenance import Provenance
 
 DEFAULT_LIMIT = 30
 # Continuation lines of `show` start under its values.
@@ -145,6 +146,8 @@ def describe(run: Run) -> list[str]:
     else:
         full = _commit(provenance.base_commit)
         lines.extend(_commit_lines(provenance, full))
+        if provenance.worktree:
+            lines.append(f"  Worktree     {provenance.worktree}")
         if provenance.dirty:
             lines.extend(_uncommitted_lines(provenance, full))
     if run.record.deps:
