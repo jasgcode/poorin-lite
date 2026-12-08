@@ -31,4 +31,5 @@ expose = [
     "experiment\\.run_refs\\.collect_runs",
     "evaluation\\.contract\\.(Suite|EvaluableCheckpoint|FinishedRun|EvalResult|EvalRuntime|recorded|checkpoint_path|checkpoint_steps|CHECKPOINT_STEP_PREFIX|DEFAULT_CHECKPOINTS_PATH)",
     "evaluation\\.evaluate\\.eval_results",
+    "tracking\\.(track|current_tracker|Tracker)",
 ]

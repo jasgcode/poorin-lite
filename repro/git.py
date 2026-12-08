@@ -39,3 +39,10 @@ def main_checkout(cwd: Path) -> Path | None:
     """
     common = read_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd).strip()
     return Path(common).parent if common else None
+
+
+def worktree_tops(cwd: Path) -> list[Path]:
+    """The top-level directories of the linked worktrees of the repository ``cwd`` is in (not the main checkout)."""
+    listing = read_git(["worktree", "list", "--porcelain"], cwd)
+    tops = [Path(line.removeprefix("worktree ")) for line in listing.splitlines() if line.startswith("worktree ")]
+    return [top.resolve() for top in tops[1:]]  # git lists the main checkout first

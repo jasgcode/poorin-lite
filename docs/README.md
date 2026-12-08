@@ -54,6 +54,13 @@ summary: Muon is the default optimizer
 ## Cost if wrong
 ```
 
+- `Decision`: what was chosen, concrete enough to check against the code.
+- `Why`: the owner's reason, in the owner's words. An agent drafting a decision asks the owner for
+  it and does not infer one; a decision whose reason nobody can state is not ready to record.
+- `Alternatives`: each option that lost and why it lost. A later reader needs this section most,
+  since the rejected options are what get forgotten.
+- `Cost if wrong`: what reversing it would take, and what would show that it was wrong.
+
 Never rewrite a past decision. To reverse one, add a new decision that names the one it replaces,
 set the old one's status to `superseded`, and add the line `Superseded by [0007](0007-<slug>.md).`
 to it.
@@ -70,6 +77,8 @@ the slug in each run's provenance. `uv run python -m repro.experiment.runs list 
 date: 2026-10-17
 status: open
 summary: Does Muon beat Adam at 100M parameters?
+baseline: lm-100m/train/optimizer=adam@2026.10.16
+goal: heldout_loss eval/loss lower
 ---
 
 # Does Muon beat Adam at 100M parameters?
@@ -77,12 +86,24 @@ summary: Does Muon beat Adam at 100M parameters?
 ## Question
 ## Log
 ### 2026-10-17
+Expected: better. Muon reaches Adam's final loss in fewer steps, since it orthogonalizes updates.
 ## Conclusion
 ```
 
+- `baseline` and `goal` are optional header fields the dashboard checks results against.
+  - `baseline`: the run every run of the experiment is compared against, as `NAME@VERSION`.
+  - `goal`: `SUITE METRIC lower` or `SUITE METRIC higher`, an evaluation metric and which way is
+    better. A run worked when it beats the baseline on it, compared at the highest step both were
+    evaluated at.
 - `Question`: the hypothesis and how it will be decided.
 - `Log`: dated entries, appended and never edited: what was run, what was seen, what to try next.
   Name runs by `name@version`, including runs reused from other experiments.
+  - An entry that launches runs opens with `Expected:`, written before any result: the outcome the
+    owner predicts and the reason. The entry that reports the results compares them with it
+    ("expected X, saw Y, because …"). A wrong prediction shows that a mental model has drifted.
+  - In an experiment with a `goal`, `Expected:` starts with `better`, `worse` or `same` (within 1% of
+    the baseline). The dashboard flags a result that contradicts it. A line without the word is
+    allowed, but its runs get no such check.
 - `Conclusion`: the answer, citing runs and evaluations. When it is written, set `status: closed`
   and replace `summary` with the answer, so the index reads as results. A dead end closes too, and
   says why it stopped.

@@ -51,7 +51,7 @@ uv run python -m experiments.toy_regression --version dev --experiment toy-lr --
 uv run python -m repro.experiment.runs list
 uv run python -m repro.experiment.runs show toy-regression/train@latest
 uv run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all --version dev --run
-uv run python -m repro.dashboard                                      # write artifacts/dashboard.html
+uv run python -m repro.dashboard serve                                # the live dashboard on 127.0.0.1:8765
 ```
 
 - A **dev** version (`dev`, `probe-dev`) becomes the launch's date and count that day

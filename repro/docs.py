@@ -7,6 +7,10 @@ generated from those headers.
 ``docs/README.md`` holds the rules agents and people follow. This module checks the part a program
 can: each file's name and header. The launcher reads an experiment's status here to refuse
 ``--experiment`` for a missing or closed experiment.
+
+An experiment may also name its ``baseline`` run and its ``goal`` (``SUITE METRIC lower|higher``),
+and each Log entry's ``Expected:`` line may start with ``better``, ``worse`` or ``same``; the
+dashboard checks results against them (:func:`read_experiments`).
 """
 
 import datetime
@@ -32,6 +36,12 @@ ADOPTED = "adopted"
 SUPERSEDED = "superseded"
 OPEN = "open"
 CLOSED = "closed"
+BASELINE = "baseline"
+GOAL = "goal"
+_GOAL = re.compile(r"^(?P<suite>\S+)\s+(?P<metric>\S+)\s+(?P<direction>lower|higher)$")
+_RUN_LABEL = re.compile(r"^[^@\s]+@[^@\s]+$")
+_LOG_ENTRY = re.compile(r"^### (\d{4}-\d{2}-\d{2})\s*$", re.MULTILINE)
+_EXPECTED = re.compile(r"^Expected:\s*(.*)$", re.MULTILINE)
 
 
 class Kind(StrEnum):
@@ -47,11 +57,15 @@ class KindRules:
     """Its groups: the name the index shows."""
     statuses: tuple[str, ...]
     """Empty for a kind with no ``status`` field."""
+    optional: frozenset[str] = frozenset()
+    """Header fields the kind may add."""
 
 
 RULES = {
     Kind.DECISION: KindRules("decisions", re.compile(rf"^(\d{{4}})-{_SLUG}\.md$"), (ADOPTED, SUPERSEDED)),
-    Kind.EXPERIMENT: KindRules("experiments", re.compile(rf"^({_SLUG})\.md$"), (OPEN, CLOSED)),
+    Kind.EXPERIMENT: KindRules(
+        "experiments", re.compile(rf"^({_SLUG})\.md$"), (OPEN, CLOSED), frozenset({BASELINE, GOAL})
+    ),
     Kind.DESIGN: KindRules("designs", re.compile(rf"^\d{{4}}-\d{{2}}-\d{{2}}-({_SLUG})\.md$"), ()),
 }
 # The order of kinds on one date in the timeline.
@@ -87,7 +101,11 @@ def _problems(kind: Kind, header: dict[str, Any]) -> list[str]:
     rules = RULES[kind]
     expected = {"date", "summary"} | ({"status"} if rules.statuses else set())
     problems = [f"missing field {name!r}" for name in sorted(expected - header.keys())]
-    problems += [f"unknown field {name!r}" for name in sorted(header.keys() - expected)]
+    problems += [f"unknown field {name!r}" for name in sorted(header.keys() - expected - rules.optional)]
+    if GOAL in header and rules.optional and not _GOAL.match(str(header[GOAL])):
+        problems.append(f"goal {header[GOAL]!r} is not SUITE METRIC lower|higher, e.g. heldout_mse eval/mse lower")
+    if BASELINE in header and rules.optional and not _RUN_LABEL.match(str(header[BASELINE])):
+        problems.append(f"baseline {header[BASELINE]!r} is not a run's NAME@VERSION")
     if "date" in header and not isinstance(header["date"], datetime.date):
         problems.append(f"date {header['date']!r} is not YYYY-MM-DD")
     if "status" in header and rules.statuses and header["status"] not in rules.statuses:
@@ -155,6 +173,97 @@ def experiment_status(docs_dir: Path, slug: str) -> str:
         raise DocError("\n".join(problems))
     assert doc.status is not None
     return doc.status
+
+
+class Direction(StrEnum):
+    LOWER = "lower"
+    HIGHER = "higher"
+
+
+@dataclass(frozen=True)
+class Goal:
+    """The evaluation metric an experiment improves, and which way is better."""
+
+    suite: str
+    metric: str
+    direction: Direction
+
+
+class Prediction(StrEnum):
+    """An ``Expected:`` line's first word: how runs will compare with the baseline on the goal."""
+
+    BETTER = "better"
+    WORSE = "worse"
+    SAME = "same"
+
+
+@dataclass(frozen=True)
+class LogEntry:
+    date: datetime.date
+    expected: Prediction | None
+    """``None`` when the entry has no ``Expected:`` line or it starts with another word."""
+    expected_text: str
+    """The ``Expected:`` line after its label; empty without one."""
+
+
+@dataclass(frozen=True)
+class Experiment:
+    slug: str
+    summary: str
+    status: str
+    baseline: str | None
+    """The run every run of the experiment is compared against, as ``NAME@VERSION``."""
+    goal: Goal | None
+    log: tuple[LogEntry, ...]
+    """In file order."""
+    path: Path
+
+
+def _log_entries(text: str) -> tuple[LogEntry, ...]:
+    heads = list(_LOG_ENTRY.finditer(text))
+    entries = []
+    ends = [head.start() for head in heads[1:]] + ([len(text)] if heads else [])
+    for head, end in zip(heads, ends, strict=True):
+        body = text[head.end() : end]
+        expected = _EXPECTED.search(body)
+        expected_text = expected.group(1).strip() if expected else ""
+        word = re.sub(r"\W", "", expected_text.split(" ", 1)[0]).lower() if expected_text else ""
+        prediction = Prediction(word) if word in Prediction else None
+        entries.append(LogEntry(datetime.date.fromisoformat(head.group(1)), prediction, expected_text))
+    return tuple(entries)
+
+
+def read_experiment(path: Path) -> Experiment:
+    """One experiment file, header checked.
+
+    Raises:
+        DocError: The file name or header breaks the rules, or the header is not YAML.
+    """
+    try:
+        doc, problems = _read(path.parent.parent, Kind.EXPERIMENT, path)
+    except yaml.YAMLError as e:
+        raise DocError(f"{path}: the header is not YAML: {e}") from e
+    if doc is None:
+        raise DocError("\n".join(problems))
+    assert doc.status is not None
+    text = path.read_text()
+    header = _header(text) or {}
+    goal = _GOAL.match(str(header[GOAL])) if GOAL in header else None
+    return Experiment(
+        slug=doc.name,
+        summary=doc.summary,
+        status=doc.status,
+        baseline=header.get(BASELINE),
+        goal=Goal(goal["suite"], goal["metric"], Direction(goal["direction"])) if goal else None,
+        log=_log_entries(text),
+        path=path,
+    )
+
+
+def read_experiments(docs_dir: Path) -> list[Experiment]:
+    """Every experiment under ``docs_dir``, by slug."""
+    directory = docs_dir / RULES[Kind.EXPERIMENT].directory
+    return [read_experiment(path) for path in sorted(directory.glob("*.md"))]
 
 
 def _link(doc: Doc) -> str:

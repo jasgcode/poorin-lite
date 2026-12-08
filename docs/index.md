@@ -13,8 +13,11 @@ None.
 | 2026-12-08 | decision | [0002](decisions/0002-repro-declares-a-public-interface.md) | tach limits project code to repro's documented API; project/ moves out of src/ so tach checks it |
 | 2026-12-08 | decision | [0003](decisions/0003-readable-run-names.md) | Dev runs are named by date and daily count, overrides by their values, and no hash is printed |
 | 2026-12-08 | decision | [0004](decisions/0004-shared-artifact-store-across-worktrees.md) | Every worktree of a repository shares the main checkout's artifacts/ and records its worktree |
-| 2026-12-08 | decision | [0005](decisions/0005-static-html-graph-dashboard.md) | The dashboard is one static HTML page drawing every output as a directed graph, rewritten after each run |
+| 2026-12-08 | decision | [0005](decisions/0005-static-html-graph-dashboard.md) | (superseded) The dashboard is one static HTML page drawing every output as a directed graph, rewritten after each run |
 | 2026-12-08 | decision | [0006](decisions/0006-hypothesis-and-crosshair-check-properties.md) | Hypothesis property tests guard the fingerprint; a crosshair profile runs them under a solver |
 | 2026-12-08 | decision | [0007](decisions/0007-equal-configs-share-a-fingerprint.md) | The encoder writes numbers by value, so 1 and 1.0 in a float field (or 0.0 and -0.0) share a fingerprint |
+| 2026-12-08 | decision | [0008](decisions/0008-live-dashboard-server.md) | The dashboard is a read-only local server, shared on the tailnet, that leads with what changed and what worked |
+| 2026-12-08 | design | [live-dashboard-design](designs/2026-12-08-live-dashboard-design.md) | A live dashboard on the tailnet that tracks metrics, mirrors to W&B, and shows what changed and what worked |
+| 2026-12-08 | design | [live-dashboard-plan](designs/2026-12-08-live-dashboard-plan.md) | Plan for the live dashboard, metric tracking, the W&B mirror, and the catch-up view |
 | 2026-12-08 | design | [readable-runs-design](designs/2026-12-08-readable-runs-design.md) | Readable run names, artifact storage shared across worktrees, and a static HTML dashboard |
 | 2026-12-08 | design | [readable-runs-plan](designs/2026-12-08-readable-runs-plan.md) | Implementation plan for readable run names, the shared worktree store, and the graph dashboard |

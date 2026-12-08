@@ -19,16 +19,17 @@ import getpass
 import logging
 import os
 import re
+import socket
 import sys
 import tempfile
 import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from repro.git import read_git, run_git
+from repro.recorded_time import now
 from repro.settings import SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ class Provenance:
         experiment: The slug of the experiment (``docs/experiments/<slug>.md``) the launch ran for, if given.
         worktree: The top-level path of the linked worktree the launch ran in, or ``None`` in the main
             checkout or outside one.
+        host: The machine that built the artifact, or ``None`` if uncaptured.
     """
 
     tree_hash: str
@@ -81,6 +83,7 @@ class Provenance:
     note: str | None = None
     experiment: str | None = None
     worktree: str | None = None
+    host: str | None = None
 
     @classmethod
     def capture(cls, repo_dir: Path | None = None) -> "Provenance":
@@ -112,12 +115,13 @@ class Provenance:
             branch=g("symbolic-ref", "--short", "-q", "HEAD") or None,
             built_by=_getuser(),
             git_remote=g("remote", "get-url", "origin") or None,
-            created_at=datetime.now().isoformat(),
+            created_at=now().isoformat(),
             command_line=tuple(sys.argv),
             commit_subject=commit_subject,
             commit_time=commit_time,
             uncommitted=uncommitted,
             worktree=top_level if git_dir != common_dir else None,
+            host=socket.gethostname(),
         )
 
     @property

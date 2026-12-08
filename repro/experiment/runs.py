@@ -17,7 +17,6 @@ import copy
 import dataclasses
 import shlex
 from collections.abc import Sequence
-from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 import click
@@ -30,6 +29,7 @@ from repro.experiment.code_check import SHOWN_HASH_LENGTH
 from repro.experiment.run_refs import Run, RunRefError, RunState, collect_runs, resolve_run, run_state
 from repro.git import read_git
 from repro.provenance import Provenance
+from repro.recorded_time import now, recorded_time
 
 DEFAULT_LIMIT = 30
 # Continuation lines of `show` start under its values.
@@ -73,7 +73,7 @@ def _code_label(run: Run) -> str:
 
 
 def _time(iso: str) -> str:
-    return f"{datetime.fromisoformat(iso):%Y-%m-%d %H:%M}" if iso else "unknown"
+    return f"{recorded_time(iso):%Y-%m-%d %H:%M}" if iso else "unknown"
 
 
 def _commit_lines(provenance: Provenance, full: str) -> list[str]:
@@ -148,6 +148,8 @@ def describe(run: Run) -> list[str]:
         lines.extend(_commit_lines(provenance, full))
         if provenance.worktree:
             lines.append(f"  Worktree     {provenance.worktree}")
+        if provenance.host:
+            lines.append(f"  Host         {provenance.host}")
         if provenance.dirty:
             lines.extend(_uncommitted_lines(provenance, full))
     if run.record.deps:
@@ -210,7 +212,7 @@ def show(target: str, prefix: str | None) -> None:
         raise click.ClickException(f"no run at {path}")
     relative = PurePosixPath(path)
     label = f"{relative.parent.name}@{relative.name}"
-    click.echo("\n".join(describe(Run(label, path, run_state(path), record, datetime.now()))))
+    click.echo("\n".join(describe(Run(label, path, run_state(path), record, now()))))
 
 
 def _offers_suites(result_type: str) -> bool:

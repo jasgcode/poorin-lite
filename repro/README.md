@@ -20,9 +20,11 @@ design and the API.
 |---|---|
 | [`settings.py`](settings.py) | the prefix (`REPRO_PREFIX`, default the main checkout's `artifacts/`, made absolute) and the snapshot ref names |
 | [`git.py`](git.py) | `read_git`, `run_git`, and `main_checkout` (the checkout a linked worktree belongs to) |
-| [`dashboard.py`](dashboard.py) | the dashboard: every output as a directed graph in `{prefix}/dashboard.html` |
+| [`dashboard/`](dashboard/) | the live dashboard: a read-only local server (`server.py`), the catch-up view (`catch_up.py`), the graph (`graph.py`), tracked metrics (`metrics.py`), and the page (`page.py`) |
 | [`provenance.py`](provenance.py) | the commit, branch, dirty files, and command line of a build; snapshot commits |
 | [`docs.py`](docs.py) | the project docs' headers and the generated `docs/index.md` |
+| [`tracking.py`](tracking.py) | `track`, `current_tracker`, `Tracker`: metrics a step logs, in its `metrics.jsonl` |
+| [`wandb_mirror.py`](wandb_mirror.py) | the W&B mirror of tracked metrics (`--wandb`); imports `wandb` only when used |
 | [`accelerator.py`](accelerator.py) | `exclusive_accelerator`, one training or evaluation at a time per process |
 | [`execution/lazy.py`](execution/lazy.py) | `ArtifactStep`, `StepContext`, `run`, `resolve`, `apply` |
 | [`execution/fingerprint.py`](execution/fingerprint.py) | canonical JSON of a config and its hash; `register_fingerprint` |
@@ -94,6 +96,8 @@ check, and nothing printed shows it. A drift message lists the changed config va
 classes, draccus choice types, and JSON scalars and containers. Any other type raises `TypeError`,
 since an object with no canonical form would hash differently in each process. Call
 `register_fingerprint(cls, encoder)` to give a project type, such as a tensor, a canonical form.
+Equal configs fingerprint the same: an int in a field declared `float` encodes as a float, so
+`lr=1` and `lr=1.0` share a fingerprint, and `-0.0` encodes as `0.0`.
 
 `run(config)` either writes files to `config.output_path` and returns `None`, or returns an
 instance of `artifact_type`. Loading an artifact gives an instance of `artifact_type` whose `path`
@@ -114,10 +118,11 @@ among the inputs becomes a dependency.
 | dev | `dev`, `probe-dev` | dated per launch, so each launch gets a new directory; `--resume` builds the same one again |
 | pinned | any version with `override_path` | points at existing data; never built, never checked |
 
-The launcher turns `dev` into the launch's date, `2026-10-17-dev`, and the same user's later dev
+The launcher turns `dev` into the launch's date, `2026-10-17-dev`, and later dev
 launches that day into `2026-10-17-2-dev`, `2026-10-17-3-dev`; `probe-dev` counts on its own,
 `probe-2026-10-17-dev`. A launch that builds claims its version with an atomic `mkdir` under
-`{prefix}/.claims/<you>/`, so two launches never share one; a plan shows the next free version
+`{prefix}/.claims/`, shared by every user since a dev dataset is not namespaced per user, so two
+launches never share one; a plan shows the next free version
 without claiming it (`experiment/dev_versions.py`). Every artifact of one launch shares the
 version, and the version without `-dev` (`2026-10-17-2`) names the run in `--resume` and in run
 references. Resuming reuses the version, so the same directory is built again and a
@@ -144,10 +149,12 @@ Every output directory holds the step's own files and four files from `repro`:
 
 | File | Written | Holds |
 |---|---|---|
-| `.artifact.started.json` | before the step runs | the fingerprint and payload of the build that started |
+| `.artifact.started.json` | before the step runs | the fingerprint, payload, launch provenance, and inputs of the build that started |
 | `.executor_status` | at start and end | `RUNNING`, `SUCCESS`, or `FAILED` |
 | `.executor_status.lock` | at start | nothing; the target of the `flock` |
 | `.artifact.json` | after success | the `ArtifactRecord` |
+| `metrics.jsonl` | on each `track` call | one line per call: `step`, `time`, `metrics` |
+| `wandb.json` | when a W&B run opens | the W&B `project`, `run_id`, and `url` (`--wandb` only) |
 
 `ArtifactRecord` fields: `name`, `version`, `fingerprint`, `result_type` (`module.Qualname` of the
 artifact class), `output_path`, `deps` (as `name@version`), `config` (the config that ran, with
@@ -156,7 +163,8 @@ real paths), `result` (a value artifact's fields), `fingerprint_payload`, `accep
 
 `provenance` holds `base_commit`, `branch`, `dirty`, `uncommitted` (the `git status` lines),
 `snapshot_commit`, `tree_hash`, `commit_subject`, `commit_time`, `built_by`, `git_remote`,
-`created_at`, `command_line`, `note` (from `--note`), and `experiment` (from `--experiment`). Outside a Git checkout the Git fields
+`created_at`, `command_line`, `note` (from `--note`), `experiment` (from `--experiment`), `worktree` (a linked worktree's
+path), and `host` (the machine that built it). Outside a Git checkout the Git fields
 are empty.
 
 ## Building
@@ -206,6 +214,44 @@ training or evaluation loop in `exclusive_accelerator(label)` to run them one at
 
 Each step runs in a copy of the launcher's `contextvars` context, so the launch provenance
 installed by the launcher reaches the record of every step.
+
+## Tracking metrics
+
+A step logs a metric with `track(step, {"train/mse": 0.12})`. Each call appends a line to the
+output's `metrics.jsonl` and flushes it, so the dashboard draws the curve while the run trains. A
+fresh launch starts a fresh file; `--resume` keeps it, and the resumed run's first point replaces
+the points at or past its step, so a run continued from a checkpoint shows one curve.
+
+`track` finds the running step through a context variable the step function sets. Code the step
+runs elsewhere gets the step's tracker and logs through it; it pickles:
+
+```python
+tracker = current_tracker()          # in the step's own thread
+pool.submit(worker, tracker)         # a thread, a process, or a torchrun job
+...
+if rank == 0:                        # one process logs each run
+    tracker.track(step, {"train/loss": loss})
+```
+
+`track` outside a step raises `RuntimeError`.
+
+### Weights & Biases
+
+W&B is optional. `uv sync --extra wandb` installs it, and a launch with `--wandb PROJECT` mirrors
+every tracked metric there; without the flag nothing imports `wandb`, and with it but without the
+package the launch is refused before it builds anything. `--wandb` says where metrics go, so it is
+not part of any fingerprint.
+
+- A step's W&B run opens on its first `track` call; a step that never tracks makes none.
+- Its name is the artifact's `name@version`, its group the launch version, its `job_type` the
+  artifact class, its config the step's config and provenance, and its tags the experiment, branch,
+  and worktree. Its id derives from `name@version`, so `--resume` continues the same W&B run.
+  W&B ignores a logged step lower than one it already has, so after resuming from an earlier
+  checkpoint the W&B curve keeps the old points until the run passes them; `metrics.jsonl` (and the
+  dashboard) has the new ones.
+- `wandb.json` in the output records the link, which the dashboard shows.
+- An evaluation launched with `--wandb` writes its scores into the evaluated run's W&B summary as
+  `{suite}/step-{N}/{metric}`; a run without `wandb.json` is skipped with a log line.
 
 ## Code provenance
 
@@ -333,6 +379,47 @@ field. `--batch-size` is a runtime arg, left out of the fingerprint. Every evalu
 
 `eval_results(prefix, run=LABEL)` or `eval_results(prefix, suite=NAME)` returns every recorded
 `EvalResult`, read from the records alone.
+
+## Dashboard
+
+`uv run python -m repro.dashboard serve` runs a read-only server on `127.0.0.1:8765` (`--port` to
+change it). Each request reads the stores and docs again; nothing is cached or written. Repeat
+`--prefix` to read stores from other machines (synced or mounted); the default is the configured
+prefix. Experiments come from the main checkout's `docs/`, and "Include worktrees" on the page adds
+each linked worktree's.
+
+The page opens on a catch-up view of everything since your last visit ("I'm caught up" moves that
+point; the browser remembers it). It has three parts:
+
+- **What changed**: the runs since then, by experiment, with the config paths and whether the code
+  differ from the experiment's `baseline`. A running run shows its latest metric.
+- **What worked**: each run's score on the experiment's `goal` against the baseline's, at the
+  highest step both were evaluated at (the page names that step): better, worse, or the same (within
+  1%). When the Log entry for that day starts `Expected: better.` (or `worse.`, `same.`) and the
+  result differs, it is marked as a surprise; without an `Expected:` word it says there is no
+  prediction to check.
+- **Look at next**: failed runs, runs that stopped without finishing (their process died mid-step),
+  running runs with no new metrics for 30 minutes, finished runs never evaluated, surprises, and
+  experiments whose Log is older than their newest run.
+
+The graph view draws every output with its inputs, one band per branch and place (and host, when
+more than one built them). Clicking a run shows its record, evaluations, metrics, and W&B link;
+"Add to comparison" overlays several runs' metrics.
+
+To keep it running and open it from your other devices:
+
+```bash
+uv run python -m repro.dashboard install-service --allowed-host <machine>.<tailnet>.ts.net
+systemctl --user enable --now repro-dashboard
+tailscale serve --bg 8765                          # https://<machine>.<tailnet>.ts.net/
+```
+
+The server answers only requests that name `127.0.0.1`, `localhost`, or a name passed with
+`--allowed-host`, so pass the tailnet name you open it by. Any other name is refused: a website an
+attacker points at your machine (DNS rebinding) can't read the stores through your browser.
+`tailscale serve reset` stops sharing it. Never use `tailscale funnel`: it puts the dashboard on the
+public internet, and the dashboard has no login. A user service stops at logout unless
+`loginctl enable-linger` is set for your user.
 
 ## Limits
 

@@ -38,10 +38,12 @@ rules and a template for each kind.
 
 - Read `docs/index.md` at the start of a task. Open only the files it points to.
 - Add a decision (`docs/decisions/NNNN-<slug>.md`) when a change chooses between options, in the
-  same commit as the change. Never rewrite a past decision; supersede it with a new one.
+  same commit as the change. Never rewrite a past decision; supersede it with a new one. Ask the
+  owner for its `Why` rather than writing one yourself.
 - Work on an experiment through its file. Open `docs/experiments/<slug>.md` before its first run,
   launch with `--experiment <slug>`, append dated entries to its `Log` as results arrive, and close
   it with a `Conclusion` that cites runs by `name@version`. A dead end closes too, saying why.
+  Before launching, ask the owner what they expect and record it as the entry's `Expected:` line.
 - Write specs and implementation plans to `docs/designs/` (`YYYY-MM-DD-<slug>-design.md`,
   `YYYY-MM-DD-<slug>-plan.md`), not to the repository root or `docs/superpowers/`.
 - Add each newly cited source to `docs/bibliography.md` in the same commit.

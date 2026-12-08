@@ -21,6 +21,7 @@ their producers (``ToyCheckpoint`` in ``project.toy``):
 import functools
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from typing import Self, TypeVar
@@ -231,11 +232,23 @@ class StartedRecipe(BaseModel):
 
     fingerprint: str
     fingerprint_payload: str
+    provenance: Provenance | None
+    """The launch that started it, so a run still building shows where it came from; ``None`` outside a launch."""
+    deps: list[str]
+    """Its inputs as ``name@version``, so a run still building sits in the graph."""
 
 
-def write_started_recipe(output_path: str, fingerprint: str, payload: str) -> None:
-    started = StartedRecipe(fingerprint=fingerprint, fingerprint_payload=payload)
+def write_started_recipe(
+    output_path: str, fingerprint: str, payload: str, provenance: Provenance | None, deps: Sequence[str]
+) -> None:
+    started = StartedRecipe(fingerprint=fingerprint, fingerprint_payload=payload, provenance=provenance, deps=list(deps))
     _write_text(output_path, STARTED_FILENAME, started.model_dump_json(indent=2))
+
+
+def read_started(output_path: str) -> StartedRecipe | None:
+    """What the build that started at ``output_path`` recorded, if one started."""
+    text = _read_text(output_path, STARTED_FILENAME)
+    return StartedRecipe.model_validate_json(text) if text is not None else None
 
 
 @dataclass(frozen=True)
@@ -271,9 +284,10 @@ def accept_recipe(output_path: str, fingerprint: str, payload: str) -> None:
     was built under before the output was copied."""
     record = read_record(output_path)
     if record is None:
-        if _read_text(output_path, STARTED_FILENAME) is None:
+        started = read_started(output_path)
+        if started is None:
             raise ValueError(f"no recorded recipe at {output_path} to accept a change to")
-        write_started_recipe(output_path, fingerprint, payload)
+        write_started_recipe(output_path, fingerprint, payload, started.provenance, started.deps)
         return
     write_record(
         record.model_copy(

@@ -10,9 +10,12 @@ option parsing.
 """
 
 import dataclasses
+import importlib.machinery
 import os
 import re
 import subprocess
+import sys
+import types
 from datetime import date
 from pathlib import Path
 
@@ -25,6 +28,7 @@ from repro.execution.lazy import OUT, ArtifactStep, apply
 from repro.experiment import cli
 from repro.experiment.cli import experiment_main
 from repro.experiment.overrides import Overrides
+from repro.tracking import TrackingLaunch, current_tracking_launch
 from tests.choice_configs import AdamConfig, OptimizerConfig
 
 
@@ -483,25 +487,45 @@ def test_experiment_is_refused_outside_a_git_checkout(runner, tmp_path, monkeypa
     assert "Git checkout" in result.output
 
 
-def test_a_run_writes_the_dashboard_and_a_plan_does_not(runner, tmp_path, monkeypatch):
+def test_two_sweep_trials_whose_names_read_alike_are_refused_before_building(runner, tmp_path, monkeypatch):
     monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
-    planned = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16"])
-    assert planned.exit_code == 0, planned.output
-    assert not (tmp_path / "dashboard.html").exists()
+    args = ["--version", "dev", "--sweep", "label=['a b', 'a-b']", "--run"]
+    result = runner.invoke(experiment_main(_knob_trial), args)
+    assert result.exit_code != 0
+    assert "built from two recipes" in result.output
+    assert not list(tmp_path.glob("models/knobs/**/done"))
+
+
+def test_wandb_without_the_package_is_refused_before_building(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "wandb", None)  # as if the extra were not installed
+    result = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16", "--wandb", "toy", "--run"])
+    assert result.exit_code != 0
+    assert "uv sync --extra wandb" in result.output
+    assert not (tmp_path / "models").exists()
+
+
+def test_a_wandb_launch_installs_its_project_for_the_steps(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    fake = types.ModuleType("wandb")
+    fake.__spec__ = importlib.machinery.ModuleSpec("wandb", None)
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+    seen = []
+
+    def remember(out):
+        seen.append(current_tracking_launch())
+
+    result = runner.invoke(
+        experiment_main(lambda **_: apply("scratch/seen", remember, out=OUT)),
+        ["--version", "2026.07.16", "--wandb", "toy", "--run"],
+    )
+    assert result.exit_code == 0, result.output
+    assert seen == [TrackingLaunch(wandb_project="toy", resumed=False)]
+
+
+def test_a_launch_no_longer_writes_a_static_dashboard(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
     built = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16", "--run"])
     assert built.exit_code == 0, built.output
-    assert f"Dashboard: {tmp_path / 'dashboard.html'}" in built.output
-    assert "models/toy@2026.07.16" in (tmp_path / "dashboard.html").read_text()
-
-
-def test_a_failed_run_still_writes_the_dashboard(runner, tmp_path, monkeypatch):
-    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
-
-    def broken(out):
-        raise RuntimeError("boom")
-
-    failed = runner.invoke(
-        experiment_main(lambda **_: apply("scratch/broken", broken, out=OUT)), ["--version", "2026.07.16", "--run"]
-    )
-    assert failed.exit_code != 0
-    assert "scratch/broken@2026.07.16" in (tmp_path / "dashboard.html").read_text()
+    assert not (tmp_path / "dashboard.html").exists()
+    assert "Dashboard:" not in built.output

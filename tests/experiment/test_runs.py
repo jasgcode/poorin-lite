@@ -205,3 +205,10 @@ def test_show_prints_the_worktree_a_run_came_from(checkout, prefix):
     result = CliRunner().invoke(main, ["show", "data/toy@2026.07.16"])
     assert result.exit_code == 0, result.output
     assert "Worktree     /work/feature-x" in result.output
+
+
+def test_show_prints_the_host_that_built_a_run(checkout, prefix):
+    _build("data/toy", dataclasses.replace(Provenance.capture(), host="gpu-box"))
+    result = CliRunner().invoke(main, ["show", "data/toy@2026.07.16"])
+    assert result.exit_code == 0, result.output
+    assert "Host         gpu-box" in result.output

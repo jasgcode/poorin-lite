@@ -71,6 +71,8 @@ def test_the_toy_pipeline_through_every_workflow_path(workspace):
     dev = RUN_VERSION.search(out).group(1)
     short = dev.removesuffix("-dev")
     assert any(name.endswith(f"toy-regression/train@{dev}") for name in _records(prefix))
+    (metrics,) = prefix.glob(f"users/*/toy-regression/train/{dev}/metrics.jsonl")
+    assert [json.loads(line)["step"] for line in metrics.read_text().splitlines()] == [50, 100, 150, 200]
 
     # A calendar version builds once; a second run is served from cache.
     _ok(_cli(repo, toy, "--version", CALENDAR, "--run"))

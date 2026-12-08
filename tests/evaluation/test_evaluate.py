@@ -5,6 +5,8 @@
 
 import os
 import subprocess
+import sys
+import types
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -21,6 +23,8 @@ from repro.execution.step_status import STATUS_RUNNING, StatusFile
 from repro.experiment.run_refs import RunRefError
 from repro.experiment.runs import main as runs_main
 from repro.provenance import username_segment
+from repro.tracking import TrackingLaunch, tracking_launch
+from repro.wandb_mirror import WANDB_FILENAME, WandbLink
 
 DEV = "accept-2026-10-12-dev"
 OTHER_DEV = "accept-2026-10-13-dev"
@@ -143,6 +147,25 @@ def test_an_evaluation_builds_its_result_and_eval_results_finds_it(prefix):
     assert (result.run, result.step, result.metrics) == (label, 2, {"eval/loss": 1.0})
     assert [r.metrics for r in eval_results(str(prefix), run=label)] == [{"eval/loss": 1.0}]
     assert eval_results(str(prefix), suite="other") == []
+
+
+def test_an_evaluation_under_a_wandb_launch_writes_its_scores_to_the_runs_summary(prefix, monkeypatch):
+    summaries: dict[str, dict] = {}
+
+    class Api:
+        def run(self, path: str) -> types.SimpleNamespace:
+            return types.SimpleNamespace(summary=summaries.setdefault(path, {}))
+
+    fake = types.ModuleType("wandb")
+    fake.Api = Api  # ty: ignore[unresolved-attribute]
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+    train_toy()
+    run_path = Path(finished_run("toy/run@accept-2026-10-12").path())
+    link = WandbLink(entity="ana-lab", project="toy", run_id="abc", url="u")
+    (run_path / WANDB_FILENAME).write_text(link.model_dump_json())
+    with tracking_launch(TrackingLaunch(wandb_project="toy", resumed=False)):
+        run(evaluate(Checkpoint(finished_run("toy/run@accept-2026-10-12"), 2), Score(scale=0.5), version="2026.10.13"))
+    assert summaries == {"ana-lab/toy/abc": {"score/step-2/eval/loss": 1.0}}
 
 
 def test_an_unfinished_run_is_not_a_finished_run(prefix):

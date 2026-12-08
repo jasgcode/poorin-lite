@@ -25,6 +25,7 @@ from repro.execution.artifact import (
 from repro.execution.fingerprint import describe_drift
 from repro.execution.step_spec import StepSpec
 from repro.execution.step_status import STATUS_FAILED, STATUS_SUCCESS, StepAlreadyDone, read_status, step_lock
+from repro.provenance import launch_provenance
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,13 @@ def run_step(step: StepSpec) -> None:
         with step_lock(step.output_path, step.label, force_rerun=step.rebuilds) as status_file:
             # Written once the lock is held, so only a build that started records a recipe. The drift
             # check at launch passed, so this records the same recipe or the first one.
-            write_started_recipe(step.output_path, step.fingerprint, step.fingerprint_payload)
+            write_started_recipe(
+                step.output_path,
+                step.fingerprint,
+                step.fingerprint_payload,
+                launch_provenance(),
+                [d.label for d in step.deps],
+            )
             try:
                 t0 = time.monotonic()
                 step.fn(step.output_path)

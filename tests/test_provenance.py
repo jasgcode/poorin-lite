@@ -4,9 +4,11 @@
 import logging
 import os
 import shutil
+import socket
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -155,6 +157,11 @@ def test_capture_is_best_effort_outside_a_repo(tmp_path):
     assert p.dirty is False
     assert p.command_line  # argv, captured regardless of git
     assert p.created_at  # timestamp, captured regardless of git
+
+
+def test_capture_records_the_time_with_its_utc_offset(tmp_path):
+    # Stores from machines in other time zones are compared by instant, so the offset is recorded.
+    assert datetime.fromisoformat(Provenance.capture(tmp_path).created_at).utcoffset() is not None
 
 
 def test_capture_tolerates_missing_git_binary(tmp_path, monkeypatch):
@@ -421,3 +428,7 @@ def test_capture_in_the_main_checkout_records_no_worktree(tmp_path):
     repo = init_repo(tmp_path / "main")
     add_worktree(repo, tmp_path / "linked", "feature-x")
     assert Provenance.capture(repo).worktree is None
+
+
+def test_capture_records_the_host(tmp_path):
+    assert Provenance.capture(tmp_path).host == socket.gethostname()

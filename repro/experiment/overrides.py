@@ -22,8 +22,8 @@ import yaml
 from draccus.cfgparsing import parse_string
 from draccus.utils import ParsingError
 
+from repro.execution.fingerprint import field_types
 from repro.execution.lazy import StepContext
-from repro.execution.recorded_config import field_types
 
 T = TypeVar("T")
 

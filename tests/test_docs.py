@@ -5,7 +5,17 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from repro.docs import DocError, experiment_status, main, read_docs, render_index
+from repro.docs import (
+    Direction,
+    DocError,
+    Goal,
+    Prediction,
+    experiment_status,
+    main,
+    read_docs,
+    read_experiments,
+    render_index,
+)
 
 REPO_DOCS = Path(__file__).resolve().parents[1] / "docs"
 
@@ -150,3 +160,51 @@ def test_experiment_status_refuses_a_slug_that_leaves_the_experiments_directory(
     _doc(docs, "decisions/0001-x.md", "date: 2026-10-17\nstatus: adopted\nsummary: s")
     with pytest.raises(DocError, match="not a slug"):
         experiment_status(docs, "../decisions/0001-x")
+
+
+GOAL_HEADER = (
+    "date: 2026-12-08\nstatus: open\nsummary: Does a lower lr win?\n"
+    "baseline: toy-regression/train@2026-12-01\ngoal: heldout_mse eval/mse lower"
+)
+
+
+def test_an_experiment_may_name_a_baseline_and_a_goal(docs):
+    _doc(docs, "experiments/toy-lr.md", GOAL_HEADER)
+    (experiment,) = read_experiments(docs)
+    assert experiment.baseline == "toy-regression/train@2026-12-01"
+    assert experiment.goal == Goal("heldout_mse", "eval/mse", Direction.LOWER)
+    assert read_docs(docs)[0].summary == "Does a lower lr win?"
+
+
+def test_a_goal_that_does_not_read_suite_metric_direction_is_refused(docs):
+    _doc(docs, "experiments/toy-lr.md", GOAL_HEADER.replace("eval/mse lower", "eval/mse down"))
+    with pytest.raises(DocError, match="goal"):
+        read_docs(docs)
+
+
+def test_a_baseline_that_is_not_name_at_version_is_refused(docs):
+    _doc(docs, "experiments/toy-lr.md", GOAL_HEADER.replace("@2026-12-01", ""))
+    with pytest.raises(DocError, match="baseline"):
+        read_docs(docs)
+
+
+def test_a_decision_with_a_goal_field_is_refused(docs):
+    _doc(docs, "decisions/0001-adam.md", "date: 2026-10-15\nstatus: adopted\nsummary: Adam\ngoal: s m lower")
+    with pytest.raises(DocError, match="unknown field 'goal'"):
+        read_docs(docs)
+
+
+def test_log_entries_carry_their_prediction(docs):
+    body = (
+        "# Does a lower lr win?\n\n## Question\n\n## Log\n\n"
+        "### 2026-12-08\nExpected: Better. A smaller step settles closer.\n\n"
+        "### 2026-12-09\nExpected: Muon wins outright.\n\n"
+        "### 2026-12-10\nSaw the curve flatten.\n\n## Conclusion\n"
+    )
+    _doc(docs, "experiments/toy-lr.md", GOAL_HEADER, body)
+    (experiment,) = read_experiments(docs)
+    assert [(e.date.isoformat(), e.expected, e.expected_text) for e in experiment.log] == [
+        ("2026-12-08", Prediction.BETTER, "Better. A smaller step settles closer."),
+        ("2026-12-09", None, "Muon wins outright."),
+        ("2026-12-10", None, ""),
+    ]

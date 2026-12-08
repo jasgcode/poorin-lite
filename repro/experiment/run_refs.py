@@ -23,7 +23,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
-from repro.execution.artifact import ArtifactRecord, read_record
+from repro.execution.artifact import ArtifactRecord, StartedRecipe, read_record, read_started
 from repro.execution.step_status import (
     STATUS_FAILED,
     STATUS_FILENAME,
@@ -32,7 +32,8 @@ from repro.execution.step_status import (
     lock_is_held,
     read_status,
 )
-from repro.provenance import username_segment
+from repro.provenance import Provenance, username_segment
+from repro.recorded_time import file_time, recorded_time
 
 # Prefix directories that hold scratch space or claims, not artifacts.
 SCRATCH_DIRS = frozenset({"tmp", ".claims"})
@@ -63,6 +64,22 @@ class Run:
     record: ArtifactRecord | None
     """``None`` until the build finishes."""
     when: datetime
+    started: StartedRecipe | None = None
+    """What a build still without a record wrote when it started."""
+
+    @property
+    def provenance(self) -> Provenance | None:
+        """Where the run came from: its record's provenance, or its launch's while it builds."""
+        if self.record is not None:
+            return self.record.provenance
+        return self.started.provenance if self.started is not None else None
+
+    @property
+    def deps(self) -> list[str]:
+        """Its inputs as ``name@version``: the record's, or those the build started with."""
+        if self.record is not None:
+            return self.record.deps
+        return self.started.deps if self.started is not None else []
 
 
 def run_state(output_path: str) -> RunState:
@@ -86,6 +103,12 @@ def _output_dirs(directory: Path, top: bool) -> Iterator[Path]:
             yield from _output_dirs(entry, top=False)
 
 
+def output_versions(prefix: str) -> set[str]:
+    """The version of every output under ``prefix``, read from directory names alone."""
+    root = Path(prefix)
+    return {directory.name for directory in _output_dirs(root, top=True)} if root.exists() else set()
+
+
 def collect_runs(prefix: str) -> list[Run]:
     """Every output under ``prefix``, newest first."""
     root = Path(prefix)
@@ -97,12 +120,9 @@ def collect_runs(prefix: str) -> list[Run]:
         path = f"{prefix.rstrip('/')}/{relative}"
         record = read_record(path)
         created = record.provenance.created_at if record is not None and record.provenance is not None else ""
-        when = (
-            datetime.fromisoformat(created)
-            if created
-            else datetime.fromtimestamp((directory / STATUS_FILENAME).stat().st_mtime)
-        )
-        runs.append(Run(f"{relative.parent}@{relative.name}", path, run_state(path), record, when))
+        when = recorded_time(created) if created else file_time((directory / STATUS_FILENAME).stat().st_mtime)
+        started = read_started(path) if record is None else None
+        runs.append(Run(f"{relative.parent}@{relative.name}", path, run_state(path), record, when, started))
     return sorted(runs, key=lambda r: r.when, reverse=True)
 
 

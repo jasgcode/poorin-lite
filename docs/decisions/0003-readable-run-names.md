@@ -8,9 +8,11 @@ summary: Dev runs are named by date and daily count, overrides by their values, 
 
 ## Decision
 
-- A dev launch's version is its date and its count that day for the user and label:
+- A dev launch's version is its date and its count that day for its label, across
+  everyone using the prefix:
   `2026-12-08-dev`, then `2026-12-08-2-dev`; `probe-dev` gives `probe-2026-12-08-dev`. A launch that
-  builds claims its version with an atomic `mkdir` under `{prefix}/.claims/<user>/`; a plan only
+  builds claims its version with an atomic `mkdir` under `{prefix}/.claims/` (shared by every user,
+  since a dataset at a dev version is not namespaced per user); a plan only
   previews it. The version without `-dev` (`2026-12-08-2`) is what `--resume` and `NAME@REF` take,
   with `latest` and a label as before. The 4-hex token is gone.
 - `Overrides.named` writes every value as words (`optimizer=type-muon`), cut to 40 characters, with a

@@ -3,14 +3,15 @@
 
 """Short references to runs (repro.experiment.run_refs)."""
 
+import dataclasses
 from pathlib import Path
 
 import pytest
 
-from repro.execution.artifact import ArtifactRecord, write_record
+from repro.execution.artifact import ArtifactRecord, write_record, write_started_recipe
 from repro.execution.step_status import STATUS_RUNNING, STATUS_SUCCESS, StatusFile, step_lock
-from repro.experiment.run_refs import RunRefError, RunState, resolve_run, resume_version, run_state
-from repro.provenance import username_segment
+from repro.experiment.run_refs import RunRefError, RunState, collect_runs, resolve_run, resume_version, run_state
+from repro.provenance import Provenance, username_segment
 
 ACCEPT_OLD = "accept-2026-10-11-dev"
 ACCEPT_NEW = "accept-2026-10-12-2-dev"
@@ -102,6 +103,32 @@ def test_resume_takes_a_full_version_a_short_form_latest_or_a_label(prefix):
     assert resume_version(str(prefix), "latest") == ACCEPT_NEW
     assert resume_version(str(prefix), "accept") == ACCEPT_NEW
     assert resume_version(str(prefix), "2026.10.13") == "2026.10.13"  # refused by the launcher
+
+
+def test_a_started_run_carries_the_provenance_of_its_launch(prefix):
+    path = prefix / "train" / "2026-12-08-dev"
+    path.mkdir(parents=True)
+    StatusFile(str(path)).write_status(STATUS_RUNNING)
+    launch = dataclasses.replace(Provenance.capture(), experiment="toy-lr")
+    write_started_recipe(str(path), "abc123", "{}", launch, [])
+    (run,) = collect_runs(str(prefix))
+    assert run.record is None
+    assert run.provenance is not None and run.provenance.experiment == "toy-lr"
+
+
+def test_a_built_run_takes_its_provenance_from_its_record(prefix):
+    _run(prefix, "data/thing", "2026.10.12")
+    (run,) = collect_runs(str(prefix))
+    assert run.provenance == (run.record.provenance if run.record else None)
+
+
+def test_a_started_run_knows_its_inputs(prefix):
+    path = prefix / "train" / "2026-12-08-dev"
+    path.mkdir(parents=True)
+    StatusFile(str(path)).write_status(STATUS_RUNNING)
+    write_started_recipe(str(path), "abc123", "{}", None, ["data@2026-12-01-dev"])
+    (run,) = collect_runs(str(prefix))
+    assert run.deps == ["data@2026-12-01-dev"]
 
 
 def test_a_running_status_is_started_only_while_a_build_holds_the_lock(prefix):

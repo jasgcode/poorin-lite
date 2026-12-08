@@ -20,8 +20,8 @@ from typing import Any, ClassVar, NamedTuple, Protocol, TypeVar, runtime_checkab
 from draccus.utils import DecodingError, ParsingError
 
 from repro.execution.artifact import Artifact, ArtifactRecord, JSONValue, read_record, result_type_name
-from repro.execution.fingerprint import CLASS_KEY
-from repro.execution.recorded_config import decode_recorded, field_types
+from repro.execution.fingerprint import CLASS_KEY, field_types
+from repro.execution.recorded_config import decode_recorded
 
 T = TypeVar("T")
 

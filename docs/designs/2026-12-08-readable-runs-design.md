@@ -81,12 +81,11 @@ follow. They want:
   `probe-2026-12-08-dev`.
 - **One launch, one version.** Every artifact a launch builds (its data, every sweep trial) shares
   the launch's version, as today; that is what lets `--resume` take a version with no name. So the
-  count is per user and label across everything that user launches that day: a training launch takes
+  count is per label across everything launched under the prefix that day: a training launch takes
   `2026-12-08-dev`, and an evaluation launched next with `--version dev` takes `2026-12-08-2-dev`.
-  (Dev outputs live under `users/<you>/`, so two users may hold the same version.)
-- Candidates are tried in order; a candidate is taken when any existing output of this user carries
-  it (`collect_runs`) or when its claim exists. The claim is an `os.mkdir` of
-  `{prefix}/.claims/<user>/<version>`, which fails atomically for the loser of a race, who moves on
+- Candidates are tried in order; a candidate is taken when any existing output under the prefix
+  carries it (read from directory names) or when its claim exists. The claim is an `os.mkdir` of
+  `{prefix}/.claims/<version>`, which fails atomically for the loser of a race, who moves on
   to the next count. `collect_runs` skips `.claims`. The claim only reserves the name.
 - **Only `--run` claims.** A plan (no `--run`, or `--show-config`) computes the next free version
   without claiming it and prints `Run version: 2026-12-08-2-dev (the next free one; --run claims

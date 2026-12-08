@@ -27,27 +27,22 @@ def _output(prefix: str, name: str, version: str) -> None:
 
 
 def test_the_first_run_of_a_day_has_no_count(prefix):
-    assert claim_dev_version(prefix, "ana", None, TODAY) == "2026-12-08-dev"
+    assert claim_dev_version(prefix, None, TODAY) == "2026-12-08-dev"
 
 
 def test_the_second_claim_takes_count_two(prefix):
-    claim_dev_version(prefix, "ana", None, TODAY)
-    assert claim_dev_version(prefix, "ana", None, TODAY) == "2026-12-08-2-dev"
+    claim_dev_version(prefix, None, TODAY)
+    assert claim_dev_version(prefix, None, TODAY) == "2026-12-08-2-dev"
 
 
 def test_a_label_prefixes_the_date_and_counts_on_its_own(prefix):
-    claim_dev_version(prefix, "ana", None, TODAY)
-    assert claim_dev_version(prefix, "ana", "probe", TODAY) == "probe-2026-12-08-dev"
-
-
-def test_each_user_counts_on_their_own(prefix):
-    claim_dev_version(prefix, "ana", None, TODAY)
-    assert claim_dev_version(prefix, "bo", None, TODAY) == "2026-12-08-dev"
+    claim_dev_version(prefix, None, TODAY)
+    assert claim_dev_version(prefix, "probe", TODAY) == "probe-2026-12-08-dev"
 
 
 def test_an_existing_output_without_a_claim_is_skipped(prefix):
     _output(prefix, "users/ana/toy/train", "2026-12-08-dev")
-    assert claim_dev_version(prefix, "ana", None, TODAY) == "2026-12-08-2-dev"
+    assert claim_dev_version(prefix, None, TODAY) == "2026-12-08-2-dev"
 
 
 def test_concurrent_claims_get_distinct_versions(prefix):
@@ -56,7 +51,7 @@ def test_concurrent_claims_get_distinct_versions(prefix):
 
     def claim() -> None:
         barrier.wait()
-        claimed.append(claim_dev_version(prefix, "ana", None, TODAY))
+        claimed.append(claim_dev_version(prefix, None, TODAY))
 
     threads = [threading.Thread(target=claim) for _ in range(8)]
     for thread in threads:
@@ -67,8 +62,8 @@ def test_concurrent_claims_get_distinct_versions(prefix):
 
 
 def test_the_next_version_is_not_claimed(prefix):
-    assert next_dev_version(prefix, "ana", None, TODAY) == "2026-12-08-dev"
-    assert next_dev_version(prefix, "ana", None, TODAY) == "2026-12-08-dev"
+    assert next_dev_version(prefix, None, TODAY) == "2026-12-08-dev"
+    assert next_dev_version(prefix, None, TODAY) == "2026-12-08-dev"
     assert not (Path(prefix) / CLAIMS_DIR).exists()
 
 
@@ -99,3 +94,16 @@ def test_other_versions_are_not_dev_versions(version):
 
 def test_the_short_form_drops_dev():
     assert DevVersion("probe", TODAY, 2).short == "probe-2026-12-08-2"
+
+
+def test_a_half_written_record_does_not_stop_a_claim(prefix):
+    path = Path(prefix) / "other" / "2026.12.01"
+    path.mkdir(parents=True)
+    (path / ".artifact.json").write_text('{"name": ')
+    StatusFile(str(path)).write_status(STATUS_SUCCESS)
+    assert claim_dev_version(prefix, None, TODAY) == "2026-12-08-dev"
+
+
+def test_two_users_never_share_a_version(prefix):
+    # A shared dataset name is not namespaced per user, so two users' launches must not share one.
+    assert claim_dev_version(prefix, None, TODAY) != claim_dev_version(prefix, None, TODAY)

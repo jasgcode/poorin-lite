@@ -38,6 +38,7 @@ from repro.experiment.cli import build_options
 from repro.experiment.namespacing import user_namespaced_name
 from repro.experiment.overrides import Overrides
 from repro.experiment.run_refs import RunRefError, collect_runs, resolve_run
+from repro.tracking import mirror_evaluation
 
 EVAL_PREFIX = "eval"
 USER_NAMESPACE = re.compile(r"^users/[^/]+/")
@@ -95,7 +96,9 @@ def run_evaluation(config: EvaluationConfig) -> EvalResult:
     """Score one checkpoint with one suite, holding the accelerator."""
     finished = finished_run_at(config.run)
     with exclusive_accelerator(f"Evaluation of {finished.label} at step {config.step}"):
-        return config.suite.evaluate(finished, config.step, config.output_path, EvalRuntime(config.batch_size))
+        result = config.suite.evaluate(finished, config.step, config.output_path, EvalRuntime(config.batch_size))
+    mirror_evaluation(config.run, result.suite, result.step, result.metrics)
+    return result
 
 
 def evaluate(

@@ -10,6 +10,10 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
+[project.optional-dependencies]
+# Mirrors tracked metrics to W&B with --wandb (repro/wandb_mirror.py).
+wandb = ["wandb>=0.21"]
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.33",

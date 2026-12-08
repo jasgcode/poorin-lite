@@ -1,10 +1,12 @@
 ---
 date: 2026-12-08
-status: adopted
+status: superseded
 summary: The dashboard is one static HTML page drawing every output as a directed graph, rewritten after each run
 ---
 
 # 0005. The dashboard is a static HTML graph rewritten after each run
+
+Superseded by [0008](0008-live-dashboard-server.md).
 
 ## Decision
 

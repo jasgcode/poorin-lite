@@ -7,13 +7,13 @@
     uv run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all \
         --version dev --run
 
-``--log-every`` shows how an experiment adds its own option: it changes only what the run logs, so
+``--log-every`` shows how an experiment adds its own option: it changes only how often the run
+tracks its training MSE (``track``, written to the run's ``metrics.jsonl``), so
 it is a runtime arg and stays out of the fingerprint. A value that changes results belongs in the
 config, where ``--set`` reaches it.
 """
 
 import json
-import logging
 import random
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,8 +29,7 @@ from repro.execution.lazy import ArtifactStep, StepContext
 from repro.experiment.cli import build_options
 from repro.experiment.namespacing import user_namespaced_name
 from repro.experiment.overrides import Overrides
-
-logger = logging.getLogger(__name__)
+from repro.tracking import track
 
 DATA_NAME = "toy-regression/data"
 TRAIN_NAME = "toy-regression/train"
@@ -72,7 +71,7 @@ def train(config: TrainConfig) -> None:
             x, y = rng.choice(points)
             params = sgd_step(params, x, y, config.lr)
             if step % config.log_every == 0:
-                logger.info("step %d train/mse %.5f", step, mse(params, points))
+                track(step, {"train/mse": mse(params, points)})
             if step % config.checkpoint_every == 0 or step == config.steps:
                 directory = Path(config.output_path) / DEFAULT_CHECKPOINTS_PATH / f"{CHECKPOINT_STEP_PREFIX}{step}"
                 save_checkpoint(str(directory), params)

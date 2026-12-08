@@ -27,6 +27,7 @@ just a function that constructs and returns an ``ArtifactStep`` — there is no 
 learn.
 """
 
+import dataclasses
 import inspect
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -54,6 +55,7 @@ from repro.execution.fingerprint import canonical_json, fingerprint_hash
 from repro.execution.step_runner import DEFAULT_MAX_CONCURRENT, StepRunner
 from repro.execution.step_spec import StepSpec
 from repro.provenance import launch_provenance
+from repro.tracking import Tracker, current_tracking_launch, running_step, start_metrics
 
 T = TypeVar("T", bound=Artifact)
 
@@ -275,9 +277,21 @@ def _lower(handle: "ArtifactStep", memo: dict[int, StepSpec]) -> StepSpec:
             deps=_handle.deps,
         )
         config = _handle.build_config(ctx)
-        result = _handle.run(config)
         if pinned:
+            _handle.run(config)
             return  # A pin references existing data; it writes no record.
+        recorded_config = json.loads(canonical_json(config))
+        tracker = Tracker(
+            output_path=output_path,
+            label=_handle.label,
+            job_type=result_type_name(_handle.artifact_type),
+            config=recorded_config,
+            provenance=json.loads(json.dumps(dataclasses.asdict(launch_provenance()))),
+            launch=current_tracking_launch(),
+        )
+        start_metrics(tracker)
+        with running_step(tracker):
+            result = _handle.run(config)
         write_record(
             ArtifactRecord(
                 name=_handle.name,
@@ -286,7 +300,7 @@ def _lower(handle: "ArtifactStep", memo: dict[int, StepSpec]) -> StepSpec:
                 result_type=result_type_name(_handle.artifact_type),
                 output_path=output_path,
                 deps=[dep.label for dep in _handle.deps],
-                config=json.loads(canonical_json(config)),
+                config=recorded_config,
                 result=result.result_payload() if isinstance(result, Artifact) else None,
                 fingerprint_payload=payload,
                 provenance=launch_provenance(),

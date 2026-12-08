@@ -30,8 +30,8 @@ dated version (``2026-12-08-dev``, then ``2026-12-08-2-dev``; see
 Before ``--run`` builds, the code is checked (:mod:`repro.experiment.code_check`): a calendar-
 versioned artifact builds only from committed code, and a run that builds only ``dev`` artifacts
 saves uncommitted changes as a snapshot commit under ``refs/repro/snapshots/``. The plan prints the
-code's one-line label and what ``--run`` would do. After a run, finished or failed, the launcher
-rewrites the dashboard (:mod:`repro.dashboard`) and prints its path.
+code's one-line label and what ``--run`` would do. The launcher writes no dashboard: the dashboard
+server (:mod:`repro.dashboard`) reads the prefix on every request, so a run shows there as it builds.
 
 The printed plan gives each artifact's state at its output path (see
 :mod:`repro.execution.cache_state`), so an artifact that resolved to a mutable version and will
@@ -58,6 +58,7 @@ invocations keeps its first resolved version.
 
 import dataclasses
 import functools
+import importlib.util
 import itertools
 import json
 import textwrap
@@ -71,7 +72,6 @@ import yaml
 from draccus.cfgparsing import parse_string
 
 from repro import settings
-from repro.dashboard import checkout_docs_dir, write_dashboard
 from repro.docs import CLOSED, DOCS_DIR, RULES, DocError, Kind, experiment_status
 from repro.execution.artifact import (
     DriftAcceptanceError,
@@ -88,7 +88,8 @@ from repro.experiment.dev_versions import claim_dev_version, dev_label, next_dev
 from repro.experiment.overrides import Override, OverrideError, Overrides
 from repro.experiment.run_refs import DevVersion, RunRefError, resume_version
 from repro.git import read_git
-from repro.provenance import Provenance, launched_as, save_snapshot, username_segment
+from repro.provenance import Provenance, launched_as, save_snapshot
+from repro.tracking import TrackingLaunch, tracking_launch
 
 BuildResult = ArtifactStep | Mapping[str, ArtifactStep] | list[ArtifactStep] | tuple[ArtifactStep, ...]
 BuildRunner = Callable[[list[ArtifactStep], int, frozenset[str]], None]
@@ -192,11 +193,11 @@ def _today() -> date:
 
 def launch_version(version: str, *, building: bool) -> str:
     """The version a launch with ``--version VERSION`` uses: a calendar version as given; for a mutable
-    one, the date and count of this user's next dev launch, claimed when ``building``."""
+    one, the date and count of the next dev launch under the prefix, claimed when ``building``."""
     if not is_mutable_version(version):
         return version
     choose = claim_dev_version if building else next_dev_version
-    return choose(settings.prefix(), username_segment(), dev_label(version), _today())
+    return choose(settings.prefix(), dev_label(version), _today())
 
 
 def _as_handles(result: BuildResult) -> list[ArtifactStep]:
@@ -308,6 +309,12 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
         help="The open experiment (docs/experiments/SLUG.md) this run is for; recorded in each run's provenance.",
     )
     @click.option(
+        "--wandb",
+        default=None,
+        metavar="PROJECT",
+        help="Mirror each step's tracked metrics to this W&B project (needs `uv sync --extra wandb`).",
+    )
+    @click.option(
         "--allow-uncommitted",
         is_flag=True,
         help="Build calendar-versioned artifacts from uncommitted code, saved as a snapshot commit.",
@@ -327,8 +334,11 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
         note: str | None,
         experiment: str | None,
         allow_uncommitted: bool,
+        wandb: str | None,
         **kwargs: Any,
     ) -> None:
+        if wandb is not None:
+            _require_wandb()
         if experiment is not None:
             _check_experiment(experiment)
         if (default_version is None) == (resume_version is None):
@@ -397,18 +407,19 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
                 snapshot = save_snapshot(launch.note or launch.change_summary)
                 launch = dataclasses.replace(launch, snapshot_commit=snapshot)
             click.echo(code_line(launch))
-            try:
-                with launched_as(launch):
-                    runner(handles, max_concurrent, frozenset(accept_drift))
-            finally:
-                # A failed run shows as failed.
-                click.echo(f"Dashboard: {write_dashboard(settings.prefix(), checkout_docs_dir())}")
+            with launched_as(launch), tracking_launch(TrackingLaunch(wandb, resume_version is not None)):
+                runner(handles, max_concurrent, frozenset(accept_drift))
             if launch.snapshot_commit is not None:
                 click.echo(f"See changes: git diff {launch.base_commit} {launch.snapshot_commit[:SHOWN_HASH_LENGTH]}")
         except (FingerprintMismatchError, DriftAcceptanceError) as e:
             raise click.ClickException(str(e)) from e
 
     return wrapper
+
+
+def _require_wandb() -> None:
+    if importlib.util.find_spec("wandb") is None:
+        raise click.UsageError("--wandb needs the optional wandb package: run `uv sync --extra wandb`")
 
 
 def _check_experiment(slug: str) -> None:
