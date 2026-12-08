@@ -11,7 +11,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.3.2", "pytest-timeout", "ruff==0.14.3"]
+dev = [
+    "pytest>=8.3.2",
+    "pytest-timeout",
+    "ruff==0.14.3",
+    "tach>=0.35.3",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -50,6 +55,8 @@ invalid-argument-type = "ignore"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 60
+markers = ["gpu: needs a CUDA GPU; run with -m gpu"]
+addopts = "-m 'not gpu' -p no:tach"
 filterwarnings = ["ignore::DeprecationWarning"]
 log_format = "%(asctime)s %(levelname)s %(message)s"
 log_date_format = "%Y-%m-%d %H:%M:%S"

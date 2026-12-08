@@ -40,6 +40,8 @@ rules and a template for each kind.
   it with a `Conclusion` that cites runs by `name@version`. A dead end closes too, saying why.
 - Write specs and implementation plans to `docs/designs/` (`YYYY-MM-DD-<slug>-design.md`,
   `YYYY-MM-DD-<slug>-plan.md`), not to the repository root or `docs/superpowers/`.
+- Add each newly cited source to `docs/bibliography.md` in the same commit.
+- `docs/` is the canonical copy of every doc, including ones exported from elsewhere.
 - Run `uv run python -m repro.docs` before committing a change under `docs/`.
 
 ## Communication & Commits
@@ -130,7 +132,8 @@ Before writing any utility function, helper, or data structure, search `repro/` 
 implementation exists, use it. Do not create parallel implementations.
 
 `repro/` must not import from `src/` or `experiments/`; project code imports `repro`, never the
-other way.
+other way. `tach.toml` declares these boundaries and `tests/test_boundaries.py` enforces them; add a
+`[[modules]]` entry there when you add a top-level package.
 
 ## Testing
 

@@ -1,0 +1,14 @@
+source_roots = [".", "src"]
+exclude = ["tests", "**/__pycache__", ".venv"]
+
+[[modules]]
+path = "repro"
+depends_on = []
+
+[[modules]]
+path = "project"
+depends_on = ["repro"]
+
+[[modules]]
+path = "experiments"
+depends_on = ["repro", "project"]

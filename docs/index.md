@@ -7,4 +7,6 @@ None.
 
 ## Timeline
 
-None.
+| Date | Kind | Document | Summary |
+|---|---|---|---|
+| 2026-12-08 | decision | [0001](decisions/0001-tach-enforces-import-boundaries.md) | tach enforces import boundaries, checked from pytest |
