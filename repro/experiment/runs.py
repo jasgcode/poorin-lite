@@ -40,6 +40,7 @@ NO_CODE = "-"
 NO_RECORD_REASONS = {
     RunState.STARTED: "not recorded yet: the record is written when the build finishes",
     RunState.FAILED: "not recorded: the build failed before writing its record",
+    RunState.ABANDONED: "not recorded: the build stopped without finishing; rerun to rebuild it",
     RunState.BUILT: "not recorded: the output has no record",
 }
 # ... and for a record written before provenance existed, or a legacy sidecar.
@@ -182,7 +183,7 @@ def list_runs(name_filter: str, limit: int, experiment: str | None, prefix: str 
     ][:limit]
     width = max((len(r.label) for r in runs), default=0)
     for r in runs:
-        click.echo(f"{r.when:%Y-%m-%d %H:%M}  {r.state:<7}  {r.label:<{width}}  {_code_label(r)}")
+        click.echo(f"{r.when:%Y-%m-%d %H:%M}  {r.state:<9}  {r.label:<{width}}  {_code_label(r)}")
 
 
 @main.command()

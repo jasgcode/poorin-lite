@@ -23,7 +23,14 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
 from repro.execution.artifact import ArtifactRecord, read_record
-from repro.execution.step_status import STATUS_FAILED, STATUS_FILENAME, STATUS_SUCCESS, read_status
+from repro.execution.step_status import (
+    STATUS_FAILED,
+    STATUS_FILENAME,
+    STATUS_RUNNING,
+    STATUS_SUCCESS,
+    lock_is_held,
+    read_status,
+)
 from repro.provenance import username_segment
 
 # Prefix directories that hold scratch space, not artifacts.
@@ -40,6 +47,8 @@ class RunState(StrEnum):
     BUILT = "built"
     STARTED = "started"
     FAILED = "failed"
+    ABANDONED = "abandoned"
+    """``RUNNING`` with no build holding the lock: the build died before writing an outcome."""
 
 
 @dataclass(frozen=True)
@@ -61,6 +70,8 @@ def run_state(output_path: str) -> RunState:
         return RunState.BUILT
     if status == STATUS_FAILED:
         return RunState.FAILED
+    if status == STATUS_RUNNING and not lock_is_held(output_path):
+        return RunState.ABANDONED
     return RunState.STARTED
 
 

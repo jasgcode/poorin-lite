@@ -212,29 +212,33 @@ class StepRunner:
                     )
                 )
 
-        scheduled: set[str] = set()
-        for raw_step in steps:
-            for step in _expand_unseen(raw_step, scheduled, pruned):
-                path_to_name[step.output_path] = step.label
+        # A schedule that raises cancels the steps still queued and waits for the ones building, so
+        # run() never returns while a step it launched still writes.
+        try:
+            scheduled: set[str] = set()
+            for raw_step in steps:
+                for step in _expand_unseen(raw_step, scheduled, pruned):
+                    path_to_name[step.output_path] = step.label
 
-                _harvest()
+                    _harvest()
+                    _flush_waiting()
+
+                    path = step.output_path
+                    if path in pruned:
+                        _confirm_pruned(step)
+                    elif any(d in failed for d in step.dep_paths):
+                        failed.add(path)
+                    elif all(d in completed for d in step.dep_paths):
+                        _do_launch(step)
+                    else:
+                        waiting.append(step)
+
+            # Drain remaining running and waiting steps
+            while running or waiting:
+                _harvest(block=True)
                 _flush_waiting()
-
-                path = step.output_path
-                if path in pruned:
-                    _confirm_pruned(step)
-                elif any(d in failed for d in step.dep_paths):
-                    failed.add(path)
-                elif all(d in completed for d in step.dep_paths):
-                    _do_launch(step)
-                else:
-                    waiting.append(step)
-
-        # Drain remaining running and waiting steps
-        while running or waiting:
-            _harvest(block=True)
-            _flush_waiting()
-        local_pool.shutdown(wait=True)
+        finally:
+            local_pool.shutdown(wait=True, cancel_futures=True)
 
         if failures:
             raise RuntimeError(f"{len(failures)} step(s) failed") from failures[0]
@@ -250,8 +254,6 @@ class StepRunner:
         if read_status(output_path) == STATUS_SUCCESS and not step.rebuilds:
             logger.info(f"Skip {step_name}: already succeeded")
             return None
-        # The drift check just passed, so this records the same recipe or the first one.
-        write_started_recipe(output_path, step.fingerprint, step.fingerprint_payload)
 
         # Steps see the caller's context variables.
         ctx = contextvars.copy_context()
@@ -266,6 +268,9 @@ def run_step(step: StepSpec) -> None:
     """
     try:
         with step_lock(step.output_path, step.label, force_rerun=step.rebuilds) as status_file:
+            # Written once the lock is held, so only a build that started records a recipe. The drift
+            # check at launch passed, so this records the same recipe or the first one.
+            write_started_recipe(step.output_path, step.fingerprint, step.fingerprint_payload)
             try:
                 t0 = time.monotonic()
                 step.fn(step.output_path)

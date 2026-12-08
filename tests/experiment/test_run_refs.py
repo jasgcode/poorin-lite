@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from repro.execution.artifact import ArtifactRecord, write_record
-from repro.execution.step_status import STATUS_RUNNING, STATUS_SUCCESS, StatusFile
-from repro.experiment.run_refs import RunRefError, resolve_run, resume_version
+from repro.execution.step_status import STATUS_RUNNING, STATUS_SUCCESS, StatusFile, step_lock
+from repro.experiment.run_refs import RunRefError, RunState, resolve_run, resume_version, run_state
 from repro.provenance import username_segment
 
 ACCEPT_OLD = "accept-20261011-210614-7f16-dev"
@@ -94,3 +94,12 @@ def test_resume_takes_a_token_or_a_full_version(prefix):
     assert resume_version(str(prefix), PROBE) == PROBE
     with pytest.raises(RunRefError, match="no dev run"):
         resume_version(str(prefix), "ffff")
+
+
+def test_a_running_status_is_started_only_while_a_build_holds_the_lock(prefix):
+    _run(prefix, "episode/wam", ACCEPT_NEW, status=STATUS_SUCCESS)
+    path = str(prefix / "episode/wam" / ACCEPT_NEW)
+    with step_lock(path, "episode/wam", force_rerun=True):
+        assert run_state(path) is RunState.STARTED
+    StatusFile(path).write_status(STATUS_RUNNING)  # what a build killed mid-step leaves behind
+    assert run_state(path) is RunState.ABANDONED

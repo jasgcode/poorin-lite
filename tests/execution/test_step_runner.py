@@ -14,7 +14,7 @@ import pytest
 from pydantic import BaseModel
 
 import repro.execution.step_runner as step_runner_module
-from repro.execution.artifact import Artifact, read_artifact, write_artifact
+from repro.execution.artifact import Artifact, read_artifact, recorded_recipe, write_artifact
 from repro.execution.lazy import OUT, apply, lower_all, run
 from repro.execution.step_runner import StepRunner, steps_to_build
 from repro.execution.step_spec import StepSpec
@@ -489,3 +489,58 @@ def test_a_sweep_builds_a_shared_dependency_once(tmp_path: Path):
     StepRunner().run(trials, max_concurrent=4)
     assert executed.count("data") == 1
     assert sorted(executed) == ["data", "trial-0", "trial-1", "trial-2"]
+
+
+def _schedule_that_fails_mid_build(tmp_path: Path, executed: list[str], release: threading.Event):
+    """A schedule that yields a step that holds the only worker, then one queued behind it, then
+    raises while the first is still building."""
+    started = threading.Event()
+
+    def holding(output_path: str) -> None:
+        started.set()
+        release.wait(timeout=5)
+        executed.append("holding")
+        os.makedirs(output_path, exist_ok=True)
+
+    yield _spec(tmp_path, "holding", holding)
+    yield _spec(tmp_path, "queued", _recording("queued", executed))
+    started.wait(timeout=5)
+    raise ValueError("schedule broke")
+
+
+def _run_in_thread(steps, raised: list[BaseException]) -> threading.Thread:
+    def target() -> None:
+        try:
+            StepRunner().run(steps, max_concurrent=1)
+        except BaseException as e:
+            raised.append(e)
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    return thread
+
+
+def test_a_failed_schedule_waits_for_the_building_step_and_never_starts_a_queued_one(tmp_path: Path):
+    executed: list[str] = []
+    raised: list[BaseException] = []
+    release = threading.Event()
+    runner = _run_in_thread(_schedule_that_fails_mid_build(tmp_path, executed, release), raised)
+
+    runner.join(timeout=0.3)
+    assert runner.is_alive(), "run() must not return while a step it launched is still building"
+    release.set()
+    runner.join(timeout=5)
+
+    assert [type(e) for e in raised] == [ValueError]
+    assert executed == ["holding"]
+
+
+def test_a_step_that_never_ran_records_no_started_recipe(tmp_path: Path):
+    raised: list[BaseException] = []
+    release = threading.Event()
+    runner = _run_in_thread(_schedule_that_fails_mid_build(tmp_path, [], release), raised)
+    runner.join(timeout=0.3)
+    release.set()
+    runner.join(timeout=5)
+
+    assert recorded_recipe((tmp_path / "queued").as_posix()) is None

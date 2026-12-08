@@ -33,6 +33,24 @@ def read_status(output_path: str) -> str | None:
     return path.read_text().strip() or None
 
 
+def lock_is_held(output_path: str) -> bool:
+    """Whether a build holds the output's lock now, in this process or another.
+
+    The status file is only what a build last wrote; the lock is what the operating system says is
+    live, so a ``RUNNING`` status whose lock is free belongs to a build that died mid-step.
+    """
+    lock_path = Path(output_path) / LOCK_FILENAME
+    if not lock_path.exists():
+        return False
+    with lock_path.open("r") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        return False
+
+
 class StatusFile:
     """The status file of the step whose output is ``output_path``."""
 
