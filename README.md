@@ -95,3 +95,21 @@ pixi run lint     # fix lint and format
 pixi run ci       # check, plus the CrossHair properties and the lockfile check
 ```
 
+### Profiling and benchmarks (opt in)
+
+The `profile` environment holds pytest-benchmark, py-spy and Scalene. The default environment
+never installs them; pixi installs the `profile` environment the first time a command names it.
+
+```bash
+pixi run -e profile bench                                    # benchmarks/, outside the test suite
+pixi run -e profile bench --benchmark-autosave               # save a baseline in .benchmarks/
+pixi run -e profile bench --benchmark-compare --benchmark-compare-fail=mean:10%   # fail on a 10% regression
+pixi run -e profile py-spy record -o profiles/run.svg -- python -m experiments.toy_regression --version dev --run
+pixi run -e profile scalene run -o profiles/run.json -m experiments.toy_regression --version dev --run
+pixi run -e profile scalene view profiles/run.json           # open the Scalene report
+```
+
+Baselines (`.benchmarks/`) and profiles (`profiles/`) are gitignored: each belongs to one machine. A benchmark is a pytest test that takes the `benchmark` fixture;
+`benchmarks/test_fingerprint.py` is the pattern. py-spy samples a process it starts from outside,
+with no code changes. Attaching it to a process already running (`py-spy dump --pid`) needs `sudo`
+while `kernel.yama.ptrace_scope` is 1, the Ubuntu default.

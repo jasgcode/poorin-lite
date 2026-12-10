@@ -24,6 +24,12 @@ dev = [
     "tach>=0.35.3",
     "ty==0.0.84",
 ]
+# Opt in with `pixi run -e profile ...`; the default environment never installs these.
+profile = [
+    "py-spy==0.4.4",
+    "pytest-benchmark==5.3.1",
+    "scalene==2.4.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -47,6 +53,7 @@ poorin-lite = { path = ".", editable = true }
 
 [tool.pixi.environments]
 default = { features = ["dev"], solve-group = "main" }
+profile = { features = ["dev", "profile"], solve-group = "main" }
 wandb = { features = ["dev", "wandb"], solve-group = "main" }
 
 [tool.pixi.tasks]
@@ -56,6 +63,9 @@ check = "ruff check . && ruff format --check . && ty check --error-on-warning &&
 crosshair = "pytest --hypothesis-profile=crosshair --timeout=0 tests/execution/test_fingerprint_properties.py"
 lock-check = "pixi lock --check"
 ci = { depends-on = ["check", "crosshair", "lock-check"] }
+
+[tool.pixi.feature.profile.tasks]
+bench = "pytest benchmarks"
 
 [tool.ruff]
 line-length = 121

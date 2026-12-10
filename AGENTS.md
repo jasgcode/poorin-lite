@@ -25,6 +25,10 @@ pixi run ci
 pixi run docs
 ```
 
+Profiling is opt in: the `profile` environment holds pytest-benchmark, py-spy and Scalene
+(`pixi run -e profile bench`, `pixi run -e profile py-spy record ...`); README.md has the commands.
+Write profiles to `profiles/`, which is gitignored.
+
 - Python 3.13. pixi manages the environment from `pyproject.toml`: `[project]` and
   `[dependency-groups]` list the packages, `[tool.pixi.*]` the conda packages, environments and
   tasks. Run everything through `pixi run`; `pixi run -e wandb ...` adds W&B.

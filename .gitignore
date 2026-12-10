@@ -12,3 +12,8 @@ __pycache__/
 .claude/settings.local.json
 .remember/
 .superpowers/
+
+# Profiles and benchmark baselines: they belong to one machine
+profiles/
+.benchmarks/
+scalene-profile.json
