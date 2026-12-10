@@ -3,9 +3,9 @@
 
 """List the runs under the prefix, show the code behind one, and migrate one's record.
 
-    uv run python -m repro.experiment.runs list [FILTER] [--experiment SLUG] [--limit N]
-    uv run python -m repro.experiment.runs show NAME@REF | PATH
-    uv run python -m repro.experiment.runs migrate NAME@REF --to MODULE.CLASS [--drop PATH ...]
+    pixi run python -m repro.experiment.runs list [FILTER] [--experiment SLUG] [--limit N]
+    pixi run python -m repro.experiment.runs show NAME@REF | PATH
+    pixi run python -m repro.experiment.runs migrate NAME@REF --to MODULE.CLASS [--drop PATH ...]
 
 ``list`` and ``show`` read what the runner writes beside each output, the record (``.artifact.json``) and the
 status file, so they need neither a tracker nor the experiment's code. Git, when the commit is in this

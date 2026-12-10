@@ -11,8 +11,8 @@ that process exits.
 An evaluation writes its scores into the run's summary through W&B's public API, which leaves the
 run's state (finished, failed, crashed) as training left it.
 
-``wandb`` is an optional dependency (``uv sync --extra wandb``), imported only in :func:`_wandb`
-when a run opens.
+``wandb`` is an optional dependency, in the ``wandb`` pixi environment (``pixi run -e wandb ...``), imported
+only in :func:`_wandb` when a run opens.
 """
 
 import hashlib

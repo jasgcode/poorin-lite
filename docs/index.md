@@ -9,6 +9,9 @@ None.
 
 | Date | Kind | Document | Summary |
 |---|---|---|---|
+| 2026-12-10 | decision | [0009](decisions/0009-pixi-replaces-uv.md) | pixi, configured in pyproject.toml, replaces uv as the environment manager and task runner |
+| 2026-12-10 | design | [pixi-profiling-jj-design](designs/2026-12-10-pixi-profiling-jj-design.md) | Move the environment to pixi in pyproject.toml, add an opt-in profiling environment, and record jj-aware provenance |
+| 2026-12-10 | design | [pixi-profiling-jj-plan](designs/2026-12-10-pixi-profiling-jj-plan.md) | Plan for the pixi move, the opt-in profile environment, and jj-aware provenance |
 | 2026-12-08 | decision | [0001](decisions/0001-tach-enforces-import-boundaries.md) | tach enforces import boundaries, checked from pytest |
 | 2026-12-08 | decision | [0002](decisions/0002-repro-declares-a-public-interface.md) | tach limits project code to repro's documented API; project/ moves out of src/ so tach checks it |
 | 2026-12-08 | decision | [0003](decisions/0003-readable-run-names.md) | Dev runs are named by date and daily count, overrides by their values, and no hash is printed |

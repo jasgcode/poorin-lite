@@ -1,10 +1,10 @@
 """The toy regression pipeline: data, then training with periodic checkpoints, scored by held-out MSE.
 
-    uv run python -m experiments.toy_regression --version dev                  # print the plan
-    uv run python -m experiments.toy_regression --version dev --run            # build it
-    uv run python -m experiments.toy_regression --version dev --set lr=0.1 --run
-    uv run python -m experiments.toy_regression --version dev --sweep "lr=[0.01, 0.1]" --run
-    uv run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all \
+    pixi run python -m experiments.toy_regression --version dev                  # print the plan
+    pixi run python -m experiments.toy_regression --version dev --run            # build it
+    pixi run python -m experiments.toy_regression --version dev --set lr=0.1 --run
+    pixi run python -m experiments.toy_regression --version dev --sweep "lr=[0.01, 0.1]" --run
+    pixi run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all \
         --version dev --run
 
 ``--log-every`` shows how an experiment adds its own option: it changes only how often the run

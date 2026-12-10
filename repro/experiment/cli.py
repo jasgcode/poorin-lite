@@ -312,7 +312,7 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
         "--wandb",
         default=None,
         metavar="PROJECT",
-        help="Mirror each step's tracked metrics to this W&B project (needs `uv sync --extra wandb`).",
+        help="Mirror each step's tracked metrics to this W&B project (needs `pixi run -e wandb`).",
     )
     @click.option(
         "--allow-uncommitted",
@@ -419,7 +419,7 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
 
 def _require_wandb() -> None:
     if importlib.util.find_spec("wandb") is None:
-        raise click.UsageError("--wandb needs the optional wandb package: run `uv sync --extra wandb`")
+        raise click.UsageError("--wandb needs the optional wandb package: launch with `pixi run -e wandb`")
 
 
 def _check_experiment(slug: str) -> None:

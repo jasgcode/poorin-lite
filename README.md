@@ -15,12 +15,13 @@ rm -rf .git && git init -b main
 mv project my_project
 # Rename `project` to `my_project` in pyproject.toml (`packages`, isort's `known-first-party`,
 # ty's `include`), in tach.toml (`[[modules]]`), and in the imports (`from project.toy import ...`), and set `[project] name`.
-uv sync
-uv run pytest
+pixi install
+pixi run check
 ```
 
-Clone rather than copy: a copied `.venv` keeps scripts that run the template's interpreter and
-its installed packages, and a copy brings along `artifacts/`.
+[pixi](https://pixi.sh) installs Python and every package from `pixi.lock`. Clone rather than
+copy: a copied `.pixi/` keeps scripts that run the template's interpreter, and a copy brings along
+`artifacts/`.
 
 `repro/settings.py` holds the names a project may change: the prefix variable (`REPRO_PREFIX`,
 default `artifacts/` in the main checkout, which every linked worktree shares) and the git ref namespace for dev snapshots.
@@ -41,17 +42,17 @@ An experiment is a function that returns `ArtifactStep` handles; `build_options`
 command.
 
 ```bash
-uv run python -m experiments.toy_regression --version dev            # print the plan
-uv run python -m experiments.toy_regression --version dev --run      # build it
-uv run python -m experiments.toy_regression --resume 2026-12-08 --run   # continue today's first dev run
-uv run python -m experiments.toy_regression --version 2026.10.17 --run   # a calendar version, from committed code
-uv run python -m experiments.toy_regression --version dev --set lr=0.1 --run
-uv run python -m experiments.toy_regression --version dev --sweep "lr=[0.01, 0.1]" --run
-uv run python -m experiments.toy_regression --version dev --experiment toy-lr --run   # a run for docs/experiments/toy-lr.md
-uv run python -m repro.experiment.runs list
-uv run python -m repro.experiment.runs show toy-regression/train@latest
-uv run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all --version dev --run
-uv run python -m repro.dashboard serve                                # the live dashboard on 127.0.0.1:8765
+pixi run python -m experiments.toy_regression --version dev            # print the plan
+pixi run python -m experiments.toy_regression --version dev --run      # build it
+pixi run python -m experiments.toy_regression --resume 2026-12-08 --run   # continue today's first dev run
+pixi run python -m experiments.toy_regression --version 2026.10.17 --run   # a calendar version, from committed code
+pixi run python -m experiments.toy_regression --version dev --set lr=0.1 --run
+pixi run python -m experiments.toy_regression --version dev --sweep "lr=[0.01, 0.1]" --run
+pixi run python -m experiments.toy_regression --version dev --experiment toy-lr --run   # a run for docs/experiments/toy-lr.md
+pixi run python -m repro.experiment.runs list
+pixi run python -m repro.experiment.runs show toy-regression/train@latest
+pixi run python -m repro.evaluation.evaluate toy-regression/train@latest --suite heldout_mse --steps all --version dev --run
+pixi run python -m repro.dashboard serve                                # the live dashboard on 127.0.0.1:8765
 ```
 
 - A **dev** version (`dev`, `probe-dev`) becomes the launch's date and count that day
@@ -89,7 +90,8 @@ independent steps as threads of one process.
 ## Development
 
 ```bash
-uv run pytest
-uv run ruff check --fix . && uv run ruff format .
-uvx ty@0.0.84 check --error-on-warning
+pixi run check    # ruff, ty and the tests
+pixi run lint     # fix lint and format
+pixi run ci       # check, plus the CrossHair properties and the lockfile check
 ```
+

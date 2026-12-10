@@ -1,7 +1,7 @@
 """The dashboard's commands.
 
-    uv run python -m repro.dashboard serve [--prefix P ...] [--port 8765]
-    uv run python -m repro.dashboard install-service [--prefix P ...] [--port 8765] [--unit-dir DIR]
+    pixi run python -m repro.dashboard serve [--prefix P ...] [--port 8765]
+    pixi run python -m repro.dashboard install-service [--prefix P ...] [--port 8765] [--unit-dir DIR]
 
 ``serve`` runs the read-only dashboard server on this machine (``127.0.0.1``); ``tailscale serve
 --bg 8765`` shares it on the tailnet. ``install-service`` writes a systemd user unit that keeps

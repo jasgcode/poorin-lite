@@ -501,7 +501,7 @@ def test_wandb_without_the_package_is_refused_before_building(runner, tmp_path, 
     monkeypatch.setitem(sys.modules, "wandb", None)  # as if the extra were not installed
     result = runner.invoke(experiment_main(_build_two), ["--version", "2026.07.16", "--wandb", "toy", "--run"])
     assert result.exit_code != 0
-    assert "uv sync --extra wandb" in result.output
+    assert "pixi run -e wandb" in result.output
     assert not (tmp_path / "models").exists()
 
 

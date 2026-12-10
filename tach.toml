@@ -1,5 +1,5 @@
 source_roots = ["."]
-exclude = ["tests", "**/__pycache__", ".venv"]
+exclude = ["tests", "**/__pycache__", ".pixi"]
 
 [[modules]]
 path = "repro"

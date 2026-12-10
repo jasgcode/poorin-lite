@@ -3,7 +3,7 @@
 
 """Evaluations as artifacts: handles over finished runs, and the command that runs a matrix.
 
-    uv run python -m repro.evaluation.evaluate RUN@REF [RUN@REF ...] \\
+    pixi run python -m repro.evaluation.evaluate RUN@REF [RUN@REF ...] \\
         --suite NAME --steps 500,1000|all --version VERSION [--set suite.FIELD=VALUE] [--run]
 
 An evaluation is an artifact step whose input is a finished run, pinned so it is never rebuilt, and

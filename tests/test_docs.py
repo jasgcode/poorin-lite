@@ -133,7 +133,7 @@ def test_check_fails_on_a_stale_index_and_writes_nothing(docs):
     before = (docs / "index.md").read_text()
     checked = CliRunner().invoke(main, ["--docs", str(docs), "--check"])
     assert checked.exit_code != 0
-    assert "python -m repro.docs" in checked.output
+    assert "pixi run docs" in checked.output
     assert (docs / "index.md").read_text() == before
 
 

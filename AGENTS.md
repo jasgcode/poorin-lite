@@ -7,29 +7,32 @@ versions, the launcher, run references, and evaluation.
 ## Development
 
 ```bash
-# Tests (CPU)
-uv run pytest
+# Every check: ruff, the format check, ty (errors and warnings fail), and the tests (CPU).
+# Run it before calling a change done.
+pixi run check
+
+# Lint and format
+pixi run lint
 
 # Property tests under CrossHair's solver (slow; run after changing repro/execution/fingerprint.py
 # or recorded_config.py)
-uv run pytest --hypothesis-profile=crosshair --timeout=0 tests/execution/test_fingerprint_properties.py
+pixi run crosshair
 
-# Lint and format
-uv run ruff check --fix . && uv run ruff format .
-
-# Type checking: errors and warnings fail
-uvx ty@0.0.84 check --error-on-warning
+# check, crosshair, and a check that pixi.lock matches pyproject.toml
+pixi run ci
 
 # Regenerate docs/index.md after changing anything under docs/ (the tests check it)
-uv run python -m repro.docs
+pixi run docs
 ```
 
-- Python >= 3.13.
+- Python 3.13. pixi manages the environment from `pyproject.toml`: `[project]` and
+  `[dependency-groups]` list the packages, `[tool.pixi.*]` the conda packages, environments and
+  tasks. Run everything through `pixi run`; `pixi run -e wandb ...` adds W&B.
 - Dependencies may be upgraded freely. Each dependency change is its own commit, and its
-  `uv.lock` diff is checked for versions that moved without being asked.
+  `pixi.lock` diff is checked for versions that moved without being asked.
 - Commit before running a calendar-versioned experiment: `--run` refuses to build one from
   uncommitted code. A dev run saves uncommitted code as a snapshot commit.
-  `uv run python -m repro.experiment.runs show NAME@VERSION` shows the code behind a run.
+  `pixi run python -m repro.experiment.runs show NAME@VERSION` shows the code behind a run.
 
 ## Project docs
 
@@ -48,7 +51,7 @@ rules and a template for each kind.
   `YYYY-MM-DD-<slug>-plan.md`), not to the repository root or `docs/superpowers/`.
 - Add each newly cited source to `docs/bibliography.md` in the same commit.
 - `docs/` is the canonical copy of every doc, including ones exported from elsewhere.
-- Run `uv run python -m repro.docs` before committing a change under `docs/`.
+- Run `pixi run docs` before committing a change under `docs/`.
 
 ## Communication & Commits
 

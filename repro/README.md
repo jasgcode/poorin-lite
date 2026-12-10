@@ -237,7 +237,7 @@ if rank == 0:                        # one process logs each run
 
 ### Weights & Biases
 
-W&B is optional. `uv sync --extra wandb` installs it, and a launch with `--wandb PROJECT` mirrors
+W&B is optional. The `wandb` environment has it (`pixi run -e wandb ...`), and a launch with `--wandb PROJECT` mirrors
 every tracked metric there; without the flag nothing imports `wandb`, and with it but without the
 package the launch is refused before it builds anything. `--wandb` says where metrics go, so it is
 not part of any fingerprint.
@@ -328,9 +328,9 @@ changes how the run executes (device, logging, workers) as a runtime arg.
 command line. Records and fingerprints hold only full versions.
 
 ```bash
-uv run python -m repro.experiment.runs list [FILTER] [--experiment SLUG] [--limit N]
-uv run python -m repro.experiment.runs show NAME@REF
-uv run python -m repro.experiment.runs migrate NAME@REF --to MODULE.CLASS [--drop PATH ...]
+pixi run python -m repro.experiment.runs list [FILTER] [--experiment SLUG] [--limit N]
+pixi run python -m repro.experiment.runs show NAME@REF
+pixi run python -m repro.experiment.runs migrate NAME@REF --to MODULE.CLASS [--drop PATH ...]
 ```
 
 `list` and `show` read only the records and status files, so they work without the experiment's
@@ -366,7 +366,7 @@ A run's permanent checkpoints are the directories `checkpoints/step-N/` in its o
 `checkpoint_path(run, step)` returns one.
 
 ```bash
-uv run python -m repro.evaluation.evaluate toy-regression/train@2026-10-17 --suite heldout_mse --steps all --version dev --run
+pixi run python -m repro.evaluation.evaluate toy-regression/train@2026-10-17 --suite heldout_mse --steps all --version dev --run
 ```
 
 Each run, step, and suite becomes one artifact named
@@ -382,7 +382,7 @@ field. `--batch-size` is a runtime arg, left out of the fingerprint. Every evalu
 
 ## Dashboard
 
-`uv run python -m repro.dashboard serve` runs a read-only server on `127.0.0.1:8765` (`--port` to
+`pixi run python -m repro.dashboard serve` runs a read-only server on `127.0.0.1:8765` (`--port` to
 change it). Each request reads the stores and docs again; nothing is cached or written. Repeat
 `--prefix` to read stores from other machines (synced or mounted); the default is the configured
 prefix. Experiments come from the main checkout's `docs/`, and "Include worktrees" on the page adds
@@ -409,7 +409,7 @@ more than one built them). Clicking a run shows its record, evaluations, metrics
 To keep it running and open it from your other devices:
 
 ```bash
-uv run python -m repro.dashboard install-service --allowed-host <machine>.<tailnet>.ts.net
+pixi run python -m repro.dashboard install-service --allowed-host <machine>.<tailnet>.ts.net
 systemctl --user enable --now repro-dashboard
 tailscale serve --bg 8765                          # https://<machine>.<tailnet>.ts.net/
 ```

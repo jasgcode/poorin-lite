@@ -1,9 +1,9 @@
 import pytest
 from hypothesis import settings
 
-# `uv run pytest --hypothesis-profile=crosshair` searches each property with CrossHair's solver
+# `pixi run crosshair` (`--hypothesis-profile=crosshair`) searches each property with CrossHair's solver
 # (symbolic execution over z3) in place of random examples. It is slower; the default profile runs
-# on every `uv run pytest`.
+# on every `pixi run check`.
 settings.register_profile("crosshair", backend="crosshair", deadline=None)
 
 

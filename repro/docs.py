@@ -1,8 +1,8 @@
 """The project's docs: decisions, experiments, and designs, each with a YAML header, and the index
 generated from those headers.
 
-    uv run python -m repro.docs            # rewrite docs/index.md
-    uv run python -m repro.docs --check    # fail on an invalid header or a stale index
+    pixi run docs                          # rewrite docs/index.md
+    pixi run docs --check                  # fail on an invalid header or a stale index
 
 ``docs/README.md`` holds the rules agents and people follow. This module checks the part a program
 can: each file's name and header. The launcher reads an experiment's status here to refuse
@@ -310,7 +310,7 @@ def main(check: bool, docs_dir: Path) -> None:
         path.write_text(index)
         return
     if not path.is_file() or path.read_text() != index:
-        raise click.ClickException(f"{path} is stale. Run: uv run python -m repro.docs")
+        raise click.ClickException(f"{path} is stale. Run: pixi run docs")
 
 
 if __name__ == "__main__":
