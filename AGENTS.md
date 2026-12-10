@@ -34,8 +34,10 @@ Write profiles to `profiles/`, which is gitignored.
   tasks. Run everything through `pixi run`; `pixi run -e wandb ...` adds W&B.
 - Dependencies may be upgraded freely. Each dependency change is its own commit, and its
   `pixi.lock` diff is checked for versions that moved without being asked.
-- Commit before running a calendar-versioned experiment: `--run` refuses to build one from
-  uncommitted code. A dev run saves uncommitted code as a snapshot commit.
+- Version control is jj, colocated with Git (`jj` is in the pixi environment). Give each parallel
+  agent its own workspace: `jj workspace add -r @- ../<name>`.
+- Commit before running a calendar-versioned experiment (`jj commit`, leaving `@` empty): `--run`
+  refuses to build one from uncommitted code. A dev run saves uncommitted code as a snapshot commit.
   `pixi run python -m repro.experiment.runs show NAME@VERSION` shows the code behind a run.
 
 ## Project docs

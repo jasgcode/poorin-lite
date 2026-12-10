@@ -25,6 +25,10 @@ SHOWN_HASH_LENGTH = 12
 # What to do about a refusal. The refused run may itself be a dev run whose calendar input would
 # build, so neither suggests a dev version.
 SNAPSHOT_ADVICE = "Commit the changes and run again, or pass --allow-uncommitted to build from a snapshot."
+JJ_SNAPSHOT_ADVICE = (
+    "Commit the changes (`jj commit`, so the working copy is empty) and run again, "
+    "or pass --allow-uncommitted to build from a snapshot."
+)
 NO_CHECKOUT_ADVICE = "Run from a Git checkout, or pass --allow-uncommitted to build without recording the code."
 
 
@@ -100,7 +104,7 @@ def refusal(check: CodeCheck) -> str:
         shown = ", ".join(entry.strip() for entry in uncommitted[:REFUSAL_PATHS])
         more = f", and {len(uncommitted) - REFUSAL_PATHS} more" if len(uncommitted) > REFUSAL_PATHS else ""
         lines.append(f"Uncommitted ({len(uncommitted)}): {shown}{more}")
-        lines.append(SNAPSHOT_ADVICE)
+        lines.append(JJ_SNAPSHOT_ADVICE if check.provenance.change_id else SNAPSHOT_ADVICE)
     else:
         lines.append("This is not a Git checkout, so the code cannot be recorded.")
         lines.append(NO_CHECKOUT_ADVICE)

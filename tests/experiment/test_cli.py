@@ -420,6 +420,14 @@ def test_a_clean_run_records_its_commit_and_no_snapshot(runner, tmp_path, monkey
     assert (provenance.dirty, provenance.snapshot_commit) == (False, None)
     assert provenance.base_commit == _git(checkout, "rev-parse", "--short", "HEAD")
     assert f"Code:   main@{provenance.base_commit[:7]}  init" in result.output
+    head = _git(checkout, "rev-parse", "HEAD")
+    assert _git(checkout, "rev-parse", f"refs/repro/bases/{head}") == head  # pinned for the run
+
+
+def test_the_plan_pins_nothing(runner, tmp_path, monkeypatch, checkout):
+    monkeypatch.setenv("REPRO_PREFIX", str(tmp_path))
+    assert runner.invoke(experiment_main(_marker), ["--version", "dev"]).exit_code == 0
+    assert _git(checkout, "for-each-ref", "refs/repro/bases/") == ""
 
 
 def test_the_plan_shows_the_code_and_predicts_a_refusal(runner, tmp_path, monkeypatch, checkout):

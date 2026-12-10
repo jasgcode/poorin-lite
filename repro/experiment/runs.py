@@ -28,12 +28,15 @@ from repro.execution.step_status import STATUS_FILENAME
 from repro.experiment.code_check import SHOWN_HASH_LENGTH
 from repro.experiment.run_refs import Run, RunRefError, RunState, collect_runs, resolve_run, run_state
 from repro.git import read_git
+from repro.jj import commits_of_change
 from repro.provenance import Provenance
 from repro.recorded_time import now, recorded_time
 
 DEFAULT_LIMIT = 30
 # Continuation lines of `show` start under its values.
 SHOW_INDENT = " " * 15
+# Characters of a jj change ID or commit hash `show` prints, as jj itself shortens them.
+SHOWN_CHANGE_LENGTH = 12
 NO_CODE = "-"
 
 
@@ -82,6 +85,8 @@ def _commit_lines(provenance: Provenance, full: str) -> list[str]:
     lines = [f"  Commit       {provenance.base_commit} on {branch}{when}"]
     if provenance.commit_subject:
         lines.append(f"{SHOW_INDENT}{provenance.commit_subject}")
+    if provenance.change_id:
+        lines.extend(_change_lines(provenance.change_id, full))
     if not full:
         lines.append(f"{SHOW_INDENT}not in this repository")
         return lines
@@ -92,6 +97,17 @@ def _commit_lines(provenance: Provenance, full: str) -> list[str]:
         elif moved:
             noun = "commit" if moved == "1" else "commits"
             lines.append(f"{SHOW_INDENT}{provenance.branch} has moved {moved} {noun} past it")
+    return lines
+
+
+def _change_lines(change: str, full: str) -> list[str]:
+    """The jj change a run's commit belongs to, and the commit it is now if it was rewritten since."""
+    lines = [f"  Change       {change[:SHOWN_CHANGE_LENGTH]}"]
+    now = commits_of_change(change)
+    if len(now) == 1 and now[0] != full:
+        lines.append(f"{SHOW_INDENT}rewritten since: now {now[0][:SHOWN_CHANGE_LENGTH]}")
+    elif len(now) > 1:
+        lines.append(f"{SHOW_INDENT}diverged since: now {', '.join(commit[:SHOWN_CHANGE_LENGTH] for commit in now)}")
     return lines
 
 

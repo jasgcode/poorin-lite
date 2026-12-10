@@ -20,6 +20,7 @@ design and the API.
 |---|---|
 | [`settings.py`](settings.py) | the prefix (`REPRO_PREFIX`, default the main checkout's `artifacts/`, made absolute) and the snapshot ref names |
 | [`git.py`](git.py) | `read_git`, `run_git`, and `main_checkout` (the checkout a linked worktree belongs to) |
+| [`jj.py`](jj.py) | `read_jj` and the jj facts provenance records in a checkout colocated with jj: the nearest bookmark and the change ID |
 | [`dashboard/`](dashboard/) | the live dashboard: a read-only local server (`server.py`), the catch-up view (`catch_up.py`), the graph (`graph.py`), tracked metrics (`metrics.py`), and the page (`page.py`) |
 | [`provenance.py`](provenance.py) | the commit, branch, dirty files, and command line of a build; snapshot commits |
 | [`docs.py`](docs.py) | the project docs' headers and the generated `docs/index.md` |
@@ -164,8 +165,8 @@ real paths), `result` (a value artifact's fields), `fingerprint_payload`, `accep
 `provenance` holds `base_commit`, `branch`, `dirty`, `uncommitted` (the `git status` lines),
 `snapshot_commit`, `tree_hash`, `commit_subject`, `commit_time`, `built_by`, `git_remote`,
 `created_at`, `command_line`, `note` (from `--note`), `experiment` (from `--experiment`), `worktree` (a linked worktree's
-path), and `host` (the machine that built it). Outside a Git checkout the Git fields
-are empty.
+path), `host` (the machine that built it), and `change_id` (jj's change ID of the commit, in a
+checkout colocated with jj). Outside a Git checkout the Git fields are empty.
 
 ## Building
 
@@ -264,9 +265,21 @@ tree:
   record stores the snapshot's hash, and the launcher prints `git diff <base> <snapshot>`.
 - If any step to build is calendar-versioned, a dirty tree refuses the build. With
   `--allow-uncommitted`, the build goes ahead from a snapshot instead.
+- Every run pins the commit it built from under `refs/repro/bases/`, so a rebase, a jj rewrite or
+  garbage collection cannot lose it. The plan pins nothing.
 
 `runs show NAME@REF` prints the code behind a run: its commit, how far the branch has moved since,
-and for a snapshot, the changed files and line counts.
+its jj change and the commit that change is now, if it was rewritten since, and for a snapshot,
+the changed files and line counts.
+
+### With jj
+
+In a checkout colocated with jj (a `.jj` directory beside `.git`), Git's HEAD is jj's `@-` and
+`git status` lists the changes in `@`, so the rules above read in jj's terms: a clean tree is an
+empty `@`, and the recorded commit is `@-`. Commit with `jj commit` before a calendar-versioned run.
+The branch recorded is the bookmark on the nearest ancestor of `@-` that has one. A workspace from
+`jj workspace add -r @- ../<name>` is a Git worktree too (jj 0.46 or later), so it shares the main
+checkout's artifact store as a linked worktree does.
 
 ## The launcher
 

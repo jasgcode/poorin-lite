@@ -88,7 +88,7 @@ from repro.experiment.dev_versions import claim_dev_version, dev_label, next_dev
 from repro.experiment.overrides import Override, OverrideError, Overrides
 from repro.experiment.run_refs import DevVersion, RunRefError, resume_version
 from repro.git import read_git
-from repro.provenance import Provenance, launched_as, save_snapshot
+from repro.provenance import Provenance, launched_as, pin_base, save_snapshot
 from repro.tracking import TrackingLaunch, tracking_launch
 
 BuildResult = ArtifactStep | Mapping[str, ArtifactStep] | list[ArtifactStep] | tuple[ArtifactStep, ...]
@@ -403,6 +403,7 @@ def build_options_with_runner(fn: Callable[..., BuildResult], runner: BuildRunne
                     return
             if check.verdict is CodeVerdict.REFUSED:
                 raise click.ClickException(refusal(check))
+            pin_base(launch)
             if check.verdict is CodeVerdict.SNAPSHOT:
                 snapshot = save_snapshot(launch.note or launch.change_summary)
                 launch = dataclasses.replace(launch, snapshot_commit=snapshot)

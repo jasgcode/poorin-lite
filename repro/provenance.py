@@ -11,6 +11,11 @@ the artifacts and trackers of the jobs it runs record the same launch.
 A dirty tree's changes can be saved with :func:`save_snapshot`, a commit kept under
 ``refs/repro/snapshots/`` (see :mod:`repro.settings`) that leaves the branch and index alone.
 :func:`snapshot_commits` lists the commits those refs keep, and :func:`delete_snapshot_ref` drops one.
+:func:`pin_base` keeps the commit a launch built from under ``refs/repro/bases/``.
+
+In a checkout colocated with jj, Git still answers for the commit, tree and changes: Git's HEAD is
+jj's ``@-``, and the changes are those in ``@``. jj adds the bookmark (:mod:`repro.jj`), recorded as
+the branch, and the change ID.
 """
 
 import contextlib
@@ -29,8 +34,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from repro.git import read_git, run_git
+from repro.jj import change_id_of, nearest_bookmark, uses_jj
 from repro.recorded_time import now
-from repro.settings import SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
+from repro.settings import BASE_REF_PREFIX, SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +57,8 @@ class Provenance:
             so one tree always gives one hash.
         base_commit: Short hash of the HEAD commit the tree was built from.
         dirty: Whether the working tree had uncommitted or untracked changes.
-        branch: Branch name at build time, or ``None`` for a detached HEAD.
+        branch: Branch name at build time, or ``None`` for a detached HEAD. In a jj checkout, the
+            bookmark on the nearest ancestor of ``@-`` that has one.
         built_by: OS user that ran the build, or ``None`` if unknown.
         git_remote: ``origin`` remote URL, or ``None`` if unknown.
         created_at: ISO-8601 time the launch was captured, or ``""`` if uncaptured.
@@ -66,6 +73,8 @@ class Provenance:
         worktree: The top-level path of the linked worktree the launch ran in, or ``None`` in the main
             checkout or outside one.
         host: The machine that built the artifact, or ``None`` if uncaptured.
+        change_id: The jj change ID of ``base_commit``, which survives rewrites, or ``None`` outside
+            a jj checkout.
     """
 
     tree_hash: str
@@ -84,6 +93,7 @@ class Provenance:
     experiment: str | None = None
     worktree: str | None = None
     host: str | None = None
+    change_id: str | None = None
 
     @classmethod
     def capture(cls, repo_dir: Path | None = None) -> "Provenance":
@@ -108,11 +118,14 @@ class Provenance:
             "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"
         ).splitlines() or ["", "", ""]
         commit_time, _, commit_subject = g("log", "-1", "--no-show-signature", "--format=%cI%n%s").partition("\n")
+        on_jj = bool(top_level) and uses_jj(Path(top_level))
+        # Under jj, Git's HEAD is always detached, so the bookmark stands in for the branch.
+        branch = nearest_bookmark(repo_dir) if on_jj else g("symbolic-ref", "--short", "-q", "HEAD") or None
         return cls(
             tree_hash=g("rev-parse", "--short", f"{ref}^{{tree}}"),
             base_commit=g("rev-parse", "--short", "HEAD"),
             dirty=bool(uncommitted),
-            branch=g("symbolic-ref", "--short", "-q", "HEAD") or None,
+            branch=branch,
             built_by=_getuser(),
             git_remote=g("remote", "get-url", "origin") or None,
             created_at=now().isoformat(),
@@ -122,6 +135,7 @@ class Provenance:
             uncommitted=uncommitted,
             worktree=top_level if git_dir != common_dir else None,
             host=socket.gethostname(),
+            change_id=change_id_of("@-", repo_dir) if on_jj else None,
         )
 
     @property
@@ -251,14 +265,30 @@ def save_snapshot(message: str, repo_dir: Path | None = None) -> str:
         run_git(["add", "--all"], repo_dir, env)
         tree = run_git(["write-tree"], repo_dir, env).strip()
         commit = run_git(["commit-tree", tree, "-p", head, "-m", message], repo_dir, env).strip()
-    ref = f"{SNAPSHOT_REF_PREFIX}{commit}"
+    return pin_commit(commit, SNAPSHOT_REF_PREFIX, repo_dir)
+
+
+def pin_commit(commit: str, prefix: str, repo_dir: Path | None = None) -> str:
+    """Keep ``commit`` (any name Git resolves) under the ref ``prefix`` + its full hash, and return the hash.
+
+    Raises:
+        RuntimeError: ``commit`` does not resolve, or the ref cannot be written.
+    """
+    full = run_git(["rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}"], repo_dir).strip()
+    ref = f"{prefix}{full}"
     try:
-        run_git(["update-ref", ref, commit], repo_dir)
+        run_git(["update-ref", ref, full], repo_dir)
     except RuntimeError:
         # Another launch of the same state holds the ref's lock and is writing this same commit.
-        if not _wait_for_ref(ref, commit, repo_dir):
+        if not _wait_for_ref(ref, full, repo_dir):
             raise
-    return commit
+    return full
+
+
+def pin_base(provenance: Provenance, repo_dir: Path | None = None) -> None:
+    """Keep the commit ``provenance`` was built from; nothing to keep outside a checkout."""
+    if provenance.base_commit:
+        pin_commit(provenance.base_commit, BASE_REF_PREFIX, repo_dir)
 
 
 def _wait_for_ref(ref: str, commit: str, repo_dir: Path | None) -> bool:

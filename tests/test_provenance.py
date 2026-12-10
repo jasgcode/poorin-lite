@@ -20,11 +20,12 @@ from repro.provenance import (
     delete_snapshot_ref,
     launch_provenance,
     launched_as,
+    pin_base,
     save_snapshot,
     snapshot_commits,
     username_segment,
 )
-from repro.settings import SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
+from repro.settings import BASE_REF_PREFIX, SNAPSHOT_AUTHOR_EMAIL, SNAPSHOT_AUTHOR_NAME, SNAPSHOT_REF_PREFIX
 from tests.git_repos import add_worktree, git, init_repo
 
 # Artifact records serialize their provenance through pydantic.
@@ -128,6 +129,31 @@ def test_capture_of_a_clean_tree_hashes_heads_tree(tmp_path):
     p = Provenance.capture(repo)
     assert (p.dirty, p.branch) == (False, "main")
     assert p.tree_hash == _out(["git", "rev-parse", "--short", "HEAD^{tree}"], repo).strip()
+
+
+def test_a_git_checkout_has_no_change_id(tmp_path):
+    assert Provenance.capture(_init_repo(tmp_path)).change_id is None
+
+
+def test_a_pinned_base_survives_a_reset_and_gc(tmp_path):
+    repo = _init_repo(tmp_path)
+    (repo / "f.txt").write_text("second\n")
+    _run(["git", "commit", "-am", "second"], repo)
+    p = Provenance.capture(repo)
+    base = _out(["git", "rev-parse", "HEAD"], repo).strip()
+
+    pin_base(p, repo)
+    pin_base(p, repo)  # a second launch of the same commit
+    _run(["git", "reset", "--hard", "HEAD~1"], repo)
+    _run(["git", "reflog", "expire", "--expire=now", "--all"], repo)
+    _run(["git", "gc", "--prune=now", "--quiet"], repo)
+
+    assert _out(["git", "rev-parse", f"{BASE_REF_PREFIX}{base}"], repo).strip() == base
+    assert _out(["git", "cat-file", "-t", base], repo).strip() == "commit"
+
+
+def test_pin_base_outside_a_checkout_keeps_nothing(tmp_path):
+    pin_base(Provenance.capture(tmp_path), tmp_path)
 
 
 def test_capture_of_a_dirty_tree_changes_the_tree_hash_not_the_base(tmp_path):
@@ -236,6 +262,7 @@ def test_a_record_round_trips_every_field():
         uncommitted=(" M a.py",),
         snapshot_commit="5c1d2e9aa0",
         note="n",
+        change_id="zmvkvmonwnpnooutzxvqsnquqynxkwnl",
     )
     assert RECORD.validate_json(RECORD.dump_json(p)) == p
 
